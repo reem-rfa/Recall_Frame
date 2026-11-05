@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- مشروع اختبار منفصل (خارج الـSolution): يشغَّل يدويًا بـ dotnet run ولا يدخل في بناء التطبيق. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\RecallFrame.Core\RecallFrame.Core.csproj" />
+    <ProjectReference Include="..\..\RecallFrame.DataAccess\RecallFrame.DataAccess.csproj" />
+  </ItemGroup>
+</Project>
