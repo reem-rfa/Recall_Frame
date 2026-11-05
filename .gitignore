@@ -10,3 +10,5 @@ appsettings.Local.json
 *.mdf
 *.ldf
 *.zip
+
+SQLQuery*.sql

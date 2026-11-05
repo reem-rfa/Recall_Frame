@@ -1,7 +1,7 @@
 # سير العمل
 
 ## Git
-فروع: `main`, `feature/platform-monitoring`, `feature/ocr-content`, `feature/gallery-search`, `feature/library-management`.
+فروع: `main`, `feature/ocr-content`, `feature/platform-monitoring`, `feature/home-search`, `feature/library-management`.
 PR صغير يوميًا؛ `main` يبني ويعمل دائمًا. الأولى تنسّق الدمج، وكل واحدة تختبر تكاملها.
 
 ## ترتيب SQL
