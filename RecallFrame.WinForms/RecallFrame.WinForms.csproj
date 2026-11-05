@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net$(DotNetVersion)-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\RecallFrame.Core\RecallFrame.Core.csproj" />
+    <ProjectReference Include="..\RecallFrame.Services\RecallFrame.Services.csproj" />
+    <ProjectReference Include="..\RecallFrame.DataAccess\RecallFrame.DataAccess.csproj" />
+    <PackageReference Include="System.Configuration.ConfigurationManager" Version="8.0.1" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- ملفات لغة Tesseract (eng.traineddata, ara.traineddata) تُنسخ بجانب الـexe -->
+    <None Include="tessdata\**" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>
