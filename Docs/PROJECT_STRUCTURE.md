@@ -4,10 +4,12 @@
 
 | الطالبة | الفورمات | الخدمات / المستودعات |
 |---|---|---|
-| 1 | MainForm, ScreenshotSourcesForm, ProcessingStatusForm | MdiNavigationService, ScreenshotWatcherService, ProcessingQueueService, SqlConnectionFactory, SourceRepository, ProcessingJobRepository |
-| 2 | ScreenshotDetailsForm, OcrReaderForm, AiDescriptionForm | TesseractOcrService, ScreenshotRepository, TagRepository |
-| 3 | HomeForm, SmartSearchForm, SearchResultsForm, ImagePreviewForm | SearchService, SearchRepository |
-| 4 | CollectionsForm, FavoritesForm, StatisticsForm | CollectionRepository, StatisticsRepository |
+| 1 (الليدر) | ScreenshotDetailsForm, OcrReaderForm, AiDescriptionForm | TesseractOcrService, ScreenshotRepository |
+| 2 | MainForm, ScreenshotSourcesForm, ProcessingStatusForm | MdiNavigationService, FolderMonitorService, ProcessingQueueService, SourceRepository, ProcessingJobRepository |
+| 3 | HomeForm, SmartSearchForm, ImagePreviewForm | SearchService, SearchRepository |
+| 4 | CollectionsForm, FavoritesForm, StatisticsForm | CollectionRepository, StatisticsRepository, TagRepository |
+
+12 فورم فقط؛ لا `SearchResultsForm` (النتائج داخل SmartSearchForm). التفاصيل: `RecallFrame_Beginner_Friendly_Team_Agenda.md`.
 
 ## ما أُنشئ وما تُرك عمدًا
 - **أُنشئ:** الحل، المشاريع الأربعة + المراجع، عقود Core، سكربتات SQL 001–004، `MainForm` فارغ (يبني Designer).
