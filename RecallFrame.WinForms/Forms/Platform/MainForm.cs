@@ -1,3 +1,4 @@
+
 using RecallFrame.WinForms.Navigation;
 
 namespace RecallFrame.WinForms.Forms.Platform;
@@ -6,34 +7,38 @@ public partial class MainForm : Form
 {
     private readonly MdiNavigationService navigationService;
 
-    // Sidebar-only navigation. MDI children remain real Form instances.
     private MdiClient? mdiSurface;
     private bool arrangingWorkspace;
     private bool switchingPage;
 
-    // Session-only appearance preference.
     private float navigationFontSize = 9.5F;
 
     public MainForm()
     {
         InitializeComponent();
+
+        // Do not display a fabricated screenshot count.
+        libraryStatusLabel.Text = "Ready";
+
         mainMenuStrip.Dock = DockStyle.None;
         sidebarPanel.Resize += (_, _) => LayoutSidebarContents();
+
         navigationService = new MdiNavigationService(this);
         WireNavigationButtons();
+
         MdiChildActivate += (_, _) => SyncActiveMdiPage();
         Resize += (_, _) => LayoutWorkspaceArea();
         sidebarPanel.SizeChanged += (_, _) => LayoutWorkspaceArea();
         sidebarSplitter.SplitterMoved += (_, _) => LayoutWorkspaceArea();
     }
 
-    private int ScalePx(int px) => (int)Math.Round(px * DeviceDpi / 96f);
+    private int ScalePx(int px) =>
+        (int)Math.Round(px * DeviceDpi / 96f);
 
-    // A deterministic layout avoids FlowLayoutPanel/TableLayoutPanel shrinking
-    // the navigation buttons unexpectedly at different display scaling levels.
     private void LayoutSidebarContents()
     {
-        if (sidebarPanel.ClientSize.Width <= 0 || sidebarPanel.ClientSize.Height <= 0)
+        if (sidebarPanel.ClientSize.Width <= 0 ||
+            sidebarPanel.ClientSize.Height <= 0)
             return;
 
         int width = sidebarPanel.ClientSize.Width;
@@ -42,54 +47,101 @@ public partial class MainForm : Form
         int footerHeight = ScalePx(112);
 
         brandingPanel.SetBounds(0, 0, width, brandHeight);
-        navigationPanel.SetBounds(0, brandHeight, width,
+
+        navigationPanel.SetBounds(
+            0,
+            brandHeight,
+            width,
             Math.Max(0, height - brandHeight - footerHeight));
-        sidebarFooterPanel.SetBounds(0, Math.Max(brandHeight, height - footerHeight),
-            width, footerHeight);
 
-        logoLabel.SetBounds(ScalePx(18), ScalePx(15),
-            Math.Max(0, width - ScalePx(30)), ScalePx(33));
-        taglineLabel.SetBounds(ScalePx(18), ScalePx(47),
-            Math.Max(0, width - ScalePx(30)), ScalePx(21));
+        sidebarFooterPanel.SetBounds(
+            0,
+            Math.Max(brandHeight, height - footerHeight),
+            width,
+            footerHeight);
 
-        librarySectionLabel.SetBounds(ScalePx(19), ScalePx(7),
-            Math.Max(0, width - ScalePx(32)), ScalePx(22));
+        logoLabel.SetBounds(
+            ScalePx(18),
+            ScalePx(15),
+            Math.Max(0, width - ScalePx(30)),
+            ScalePx(33));
 
-        Button[] buttons = { homeButton, searchButton, processingButton,
-            collectionsButton, favoritesButton, statisticsButton };
+        taglineLabel.SetBounds(
+            ScalePx(18),
+            ScalePx(47),
+            Math.Max(0, width - ScalePx(30)),
+            ScalePx(21));
+
+        librarySectionLabel.SetBounds(
+            ScalePx(19),
+            ScalePx(7),
+            Math.Max(0, width - ScalePx(32)),
+            ScalePx(22));
+
+        Button[] buttons =
+        {
+            homeButton,
+            searchButton,
+            processingButton,
+            collectionsButton,
+            favoritesButton,
+            statisticsButton
+        };
+
         for (int i = 0; i < buttons.Length; i++)
         {
-            buttons[i].SetBounds(ScalePx(12), ScalePx(37 + i * 45),
-                Math.Max(0, width - ScalePx(24)), ScalePx(40));
+            buttons[i].SetBounds(
+                ScalePx(12),
+                ScalePx(37 + i * 45),
+                Math.Max(0, width - ScalePx(24)),
+                ScalePx(40));
         }
 
-        sidebarCollapseButton.SetBounds(ScalePx(12), ScalePx(5),
-            Math.Max(0, width - ScalePx(24)), ScalePx(38));
-        libraryStatusLabel.SetBounds(ScalePx(19), ScalePx(60),
-            Math.Max(0, width - ScalePx(32)), ScalePx(19));
-        statusLabel.SetBounds(ScalePx(19), ScalePx(81),
-            Math.Max(0, width - ScalePx(32)), ScalePx(19));
+        sidebarCollapseButton.SetBounds(
+            ScalePx(12),
+            ScalePx(5),
+            Math.Max(0, width - ScalePx(24)),
+            ScalePx(38));
+
+        libraryStatusLabel.SetBounds(
+            ScalePx(19),
+            ScalePx(60),
+            Math.Max(0, width - ScalePx(32)),
+            ScalePx(19));
+
+        statusLabel.SetBounds(
+            ScalePx(19),
+            ScalePx(81),
+            Math.Max(0, width - ScalePx(32)),
+            ScalePx(19));
     }
 
     private void MainForm_Load(object sender, EventArgs e)
     {
-        mdiSurface = Controls.OfType<MdiClient>().FirstOrDefault();
+        mdiSurface =
+            Controls.OfType<MdiClient>().FirstOrDefault();
+
         if (mdiSurface is not null)
         {
             mdiSurface.Dock = DockStyle.None;
             mdiSurface.BackColor = Color.White;
             mdiSurface.Resize += (_, _) => FitVisibleMdiPage();
         }
+
         sidebarPanel.Width = ScalePx(230);
+
         LayoutSidebarContents();
         LayoutWorkspaceArea();
+
         navigationService.OpenHome();
         SetActiveButton(homeButton);
     }
 
     internal void EnsureShellZOrder()
     {
-        mdiSurface ??= Controls.OfType<MdiClient>().FirstOrDefault();
+        mdiSurface ??=
+            Controls.OfType<MdiClient>().FirstOrDefault();
+
         mdiSurface?.SendToBack();
         sidebarPanel.BringToFront();
         sidebarSplitter.BringToFront();
@@ -98,44 +150,101 @@ public partial class MainForm : Form
 
     private void LayoutWorkspaceArea()
     {
-        if (arrangingWorkspace || IsDisposed || Disposing) return;
+        if (arrangingWorkspace || IsDisposed || Disposing)
+            return;
+
         arrangingWorkspace = true;
+
         try
         {
-            mdiSurface ??= Controls.OfType<MdiClient>().FirstOrDefault();
-            int left = Math.Max(sidebarPanel.Right, sidebarSplitter.Right);
-            int width = Math.Max(0, ClientSize.Width - left);
-            int menuHeight = Math.Max(ScalePx(28), mainMenuStrip.PreferredSize.Height);
-            var menuBounds = new Rectangle(left, 0, width, menuHeight);
+            mdiSurface ??=
+                Controls.OfType<MdiClient>().FirstOrDefault();
+
+            int left = Math.Max(
+                sidebarPanel.Right,
+                sidebarSplitter.Right);
+
+            int width = Math.Max(
+                0,
+                ClientSize.Width - left);
+
+            int menuHeight = Math.Max(
+                ScalePx(28),
+                mainMenuStrip.PreferredSize.Height);
+
+            var menuBounds = new Rectangle(
+                left,
+                0,
+                width,
+                menuHeight);
+
             if (mainMenuStrip.Bounds != menuBounds)
                 mainMenuStrip.Bounds = menuBounds;
 
             if (mdiSurface is not null)
             {
                 mdiSurface.Dock = DockStyle.None;
-                var contentBounds = new Rectangle(left, menuHeight, width,
-                    Math.Max(0, ClientSize.Height - menuHeight));
+
+                var contentBounds = new Rectangle(
+                    left,
+                    menuHeight,
+                    width,
+                    Math.Max(
+                        0,
+                        ClientSize.Height - menuHeight));
+
                 if (mdiSurface.Bounds != contentBounds)
                     mdiSurface.Bounds = contentBounds;
             }
+
             FitVisibleMdiPage();
             EnsureShellZOrder();
         }
-        finally { arrangingWorkspace = false; }
+        finally
+        {
+            arrangingWorkspace = false;
+        }
     }
 
     private void WireNavigationButtons()
     {
-        homeButton.Click += (_, _) => NavigateFrom(homeButton, navigationService.OpenHome);
-        searchButton.Click += (_, _) => NavigateFrom(searchButton, navigationService.OpenSmartSearch);
-        processingButton.Click += (_, _) => NavigateFrom(processingButton, navigationService.OpenProcessingStatus);
-        collectionsButton.Click += (_, _) => NavigateFrom(collectionsButton, navigationService.OpenCollections);
-        favoritesButton.Click += (_, _) => NavigateFrom(favoritesButton, navigationService.OpenFavorites);
-        statisticsButton.Click += (_, _) => NavigateFrom(statisticsButton, navigationService.OpenStatistics);
-        sidebarCollapseButton.Click += (_, _) => ShowSettingsPendingMessage();
+        homeButton.Click += (_, _) =>
+            NavigateFrom(
+                homeButton,
+                navigationService.OpenHome);
+
+        searchButton.Click += (_, _) =>
+            NavigateFrom(
+                searchButton,
+                navigationService.OpenSmartSearch);
+
+        processingButton.Click += (_, _) =>
+            NavigateFrom(
+                processingButton,
+                navigationService.OpenProcessingStatus);
+
+        collectionsButton.Click += (_, _) =>
+            NavigateFrom(
+                collectionsButton,
+                navigationService.OpenCollections);
+
+        favoritesButton.Click += (_, _) =>
+            NavigateFrom(
+                favoritesButton,
+                navigationService.OpenFavorites);
+
+        statisticsButton.Click += (_, _) =>
+            NavigateFrom(
+                statisticsButton,
+                navigationService.OpenStatistics);
+
+        sidebarCollapseButton.Click += (_, _) =>
+            ShowSettingsPendingMessage();
     }
 
-    private void NavigateFrom(Button button, Action navigate)
+    private void NavigateFrom(
+        Button button,
+        Action navigate)
     {
         SetActiveButton(button);
         navigate();
@@ -143,15 +252,35 @@ public partial class MainForm : Form
 
     private void SetActiveButton(Button activeButton)
     {
-        foreach (Button button in new[] { homeButton, searchButton, processingButton, collectionsButton, favoritesButton, statisticsButton })
+        foreach (Button button in new[]
         {
-            button.BackColor = button == activeButton ? Color.FromArgb(229, 239, 252) : Color.Transparent;
-            button.ForeColor = button == activeButton ? Color.FromArgb(45, 103, 176) : Color.FromArgb(70, 83, 101);
-            button.Font = new Font("Segoe UI", navigationFontSize, button == activeButton ? FontStyle.Bold : FontStyle.Regular);
+            homeButton,
+            searchButton,
+            processingButton,
+            collectionsButton,
+            favoritesButton,
+            statisticsButton
+        })
+        {
+            button.BackColor =
+                button == activeButton
+                    ? Color.FromArgb(229, 239, 252)
+                    : Color.Transparent;
+
+            button.ForeColor =
+                button == activeButton
+                    ? Color.FromArgb(45, 103, 176)
+                    : Color.FromArgb(70, 83, 101);
+
+            button.Font = new Font(
+                "Segoe UI",
+                navigationFontSize,
+                button == activeButton
+                    ? FontStyle.Bold
+                    : FontStyle.Regular);
         }
     }
 
-    // Simple appearance settings, no database or extra form files required.
     private void ShowSettingsPendingMessage()
     {
         using Form settings = new()
@@ -169,7 +298,6 @@ public partial class MainForm : Form
             BackColor = Color.FromArgb(245, 247, 250)
         };
 
-        // Docked layout avoids clipping caused by fixed Location values at high DPI.
         TableLayoutPanel layout = new()
         {
             Dock = DockStyle.Fill,
@@ -178,12 +306,24 @@ public partial class MainForm : Form
             RowCount = 5,
             BackColor = Color.Transparent
         };
-        layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
-        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 45F));
-        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 32F));
-        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 48F));
-        layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
-        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 46F));
+
+        layout.ColumnStyles.Add(
+            new ColumnStyle(SizeType.Percent, 100F));
+
+        layout.RowStyles.Add(
+            new RowStyle(SizeType.Absolute, 45F));
+
+        layout.RowStyles.Add(
+            new RowStyle(SizeType.Absolute, 32F));
+
+        layout.RowStyles.Add(
+            new RowStyle(SizeType.Absolute, 48F));
+
+        layout.RowStyles.Add(
+            new RowStyle(SizeType.Percent, 100F));
+
+        layout.RowStyles.Add(
+            new RowStyle(SizeType.Absolute, 46F));
 
         Label title = new()
         {
@@ -191,9 +331,13 @@ public partial class MainForm : Form
             Dock = DockStyle.Fill,
             TextAlign = ContentAlignment.MiddleLeft,
             AutoEllipsis = true,
-            Font = new Font("Segoe UI", 14F, FontStyle.Bold),
+            Font = new Font(
+                "Segoe UI",
+                14F,
+                FontStyle.Bold),
             ForeColor = Color.FromArgb(34, 54, 77)
         };
+
         Label fontLabel = new()
         {
             Text = "Navigation font size",
@@ -201,19 +345,29 @@ public partial class MainForm : Form
             TextAlign = ContentAlignment.MiddleLeft,
             ForeColor = Color.FromArgb(70, 83, 101)
         };
+
         ComboBox fontSizeCombo = new()
         {
             Dock = DockStyle.Fill,
             DropDownStyle = ComboBoxStyle.DropDownList,
             Margin = new Padding(0, 3, 0, 7)
         };
-        fontSizeCombo.Items.AddRange(new object[] { "Small", "Normal", "Large" });
-        fontSizeCombo.SelectedIndex = navigationFontSize switch
-        {
-            <= 8.5F => 0,
-            >= 11F => 2,
-            _ => 1
-        };
+
+        fontSizeCombo.Items.AddRange(
+            new object[]
+            {
+                "Small",
+                "Normal",
+                "Large"
+            });
+
+        fontSizeCombo.SelectedIndex =
+            navigationFontSize switch
+            {
+                <= 8.5F => 0,
+                >= 11F => 2,
+                _ => 1
+            };
 
         Label hint = new()
         {
@@ -224,6 +378,7 @@ public partial class MainForm : Form
             AutoEllipsis = true,
             Font = new Font("Segoe UI", 9F)
         };
+
         FlowLayoutPanel actions = new()
         {
             Dock = DockStyle.Fill,
@@ -231,6 +386,7 @@ public partial class MainForm : Form
             WrapContents = false,
             Margin = Padding.Empty
         };
+
         Button apply = new()
         {
             Text = "Apply",
@@ -241,7 +397,9 @@ public partial class MainForm : Form
             Margin = new Padding(0, 4, 0, 0),
             UseVisualStyleBackColor = false
         };
+
         apply.FlatAppearance.BorderSize = 0;
+
         Button cancel = new()
         {
             Text = "Cancel",
@@ -252,135 +410,192 @@ public partial class MainForm : Form
             Margin = new Padding(10, 4, 0, 0),
             DialogResult = DialogResult.Cancel
         };
-        cancel.FlatAppearance.BorderColor = Color.FromArgb(210, 219, 231);
+
+        cancel.FlatAppearance.BorderColor =
+            Color.FromArgb(210, 219, 231);
 
         apply.Click += (_, _) =>
         {
-            navigationFontSize = fontSizeCombo.SelectedIndex switch
-            {
-                0 => 8F,
-                2 => 12F,
-                _ => 9.5F
-            };
+            navigationFontSize =
+                fontSizeCombo.SelectedIndex switch
+                {
+                    0 => 8F,
+                    2 => 12F,
+                    _ => 9.5F
+                };
 
-            // Update fonts without losing selected navigation styling.
             foreach (Button button in new[]
             {
-                homeButton, searchButton, processingButton,
-                collectionsButton, favoritesButton, statisticsButton
+                homeButton,
+                searchButton,
+                processingButton,
+                collectionsButton,
+                favoritesButton,
+                statisticsButton
             })
             {
-                bool isSelected = button.BackColor == Color.FromArgb(229, 239, 252);
-                button.Font = new Font("Segoe UI", navigationFontSize,
-                    isSelected ? FontStyle.Bold : FontStyle.Regular);
+                bool isSelected =
+                    button.BackColor ==
+                    Color.FromArgb(229, 239, 252);
+
+                button.Font = new Font(
+                    "Segoe UI",
+                    navigationFontSize,
+                    isSelected
+                        ? FontStyle.Bold
+                        : FontStyle.Regular);
             }
+
             settings.DialogResult = DialogResult.OK;
             settings.Close();
         };
 
         actions.Controls.Add(apply);
         actions.Controls.Add(cancel);
+
         layout.Controls.Add(title, 0, 0);
         layout.Controls.Add(fontLabel, 0, 1);
         layout.Controls.Add(fontSizeCombo, 0, 2);
         layout.Controls.Add(hint, 0, 3);
         layout.Controls.Add(actions, 0, 4);
+
         settings.Controls.Add(layout);
         settings.AcceptButton = apply;
         settings.CancelButton = cancel;
         settings.ShowDialog(this);
     }
 
-    private void screenshotSourcesMenuItem_Click(object? sender, EventArgs e) => navigationService.OpenScreenshotSources();
+    private void screenshotSourcesMenuItem_Click(
+        object? sender,
+        EventArgs e) =>
+        navigationService.OpenScreenshotSources();
 
-    private void processingStatusMenuItem_Click(object? sender, EventArgs e) => navigationService.OpenProcessingStatus();
+    private void processingStatusMenuItem_Click(
+        object? sender,
+        EventArgs e) =>
+        navigationService.OpenProcessingStatus();
 
-    private void closePageMenuItem_Click(object? sender, EventArgs e) => ActiveMdiChild?.Close();
+    private void closePageMenuItem_Click(
+        object? sender,
+        EventArgs e) =>
+        ActiveMdiChild?.Close();
 
-    // The Window menu can still expose native MDI arrangement on demand.
-    private void cascadeWindowsMenuItem_Click(object? sender, EventArgs e)
+    private void cascadeWindowsMenuItem_Click(
+        object? sender,
+        EventArgs e)
     {
         ShowAllMdiPages();
         LayoutMdi(MdiLayout.Cascade);
     }
 
-    private void tileWindowsMenuItem_Click(object? sender, EventArgs e)
+    private void tileWindowsMenuItem_Click(
+        object? sender,
+        EventArgs e)
     {
         ShowAllMdiPages();
         LayoutMdi(MdiLayout.TileHorizontal);
     }
 
-    private void helpMenuItem_Click(object? sender, EventArgs e)
+    private void helpMenuItem_Click(
+        object? sender,
+        EventArgs e)
     {
-        MessageBox.Show(this, "RecallFrame helps you organize, process, and rediscover screenshots.", "About RecallFrame", MessageBoxButtons.OK, MessageBoxIcon.Information);
+        MessageBox.Show(
+            this,
+            "RecallFrame helps you organize, process, and rediscover screenshots.",
+            "About RecallFrame",
+            MessageBoxButtons.OK,
+            MessageBoxIcon.Information);
     }
 
-    private void MainForm_FormClosing(object? sender, FormClosingEventArgs e)
+    // Correctly warns about unsaved changes.
+    // It does NOT pretend to save data.
+    private void MainForm_FormClosing(
+        object? sender,
+        FormClosingEventArgs e)
     {
-        foreach (Form child in MdiChildren)
-        {
-            if (child.Tag is true)
-            {
-                DialogResult result = MessageBox.Show(this, $"Save changes to {child.Text}?", "Unsaved changes", MessageBoxButtons.YesNoCancel, MessageBoxIcon.Warning);
-                if (result == DialogResult.Cancel)
-                {
-                    e.Cancel = true;
-                    return;
-                }
-            }
+        var unsavedPages = MdiChildren
+            .Where(page =>
+                !page.IsDisposed && page.Tag is true)
+            .Select(page => page.Text)
+            .ToArray();
 
+        if (unsavedPages.Length == 0)
+            return;
 
+        DialogResult choice = MessageBox.Show(
+            this,
+            "These pages have unsaved changes:\n\n" +
+            string.Join(
+                Environment.NewLine,
+                unsavedPages) +
+            "\n\nClose without saving?",
+            "Unsaved Changes",
+            MessageBoxButtons.YesNo,
+            MessageBoxIcon.Warning,
+            MessageBoxDefaultButton.Button2);
 
-        }
-
-
-
-
-
+        if (choice != DialogResult.Yes)
+            e.Cancel = true;
     }
 
-
-    // These two entry points are intentionally kept so the existing
-    // MdiNavigationService.cs works without any changes.
-    internal void RegisterMdiPage(Form page) => ActivateTabbedPage(page);
+    internal void RegisterMdiPage(Form page) =>
+        ActivateTabbedPage(page);
 
     internal void ActivateTabbedPage(Form page)
     {
-        if (page.IsDisposed || switchingPage) return;
+        if (page.IsDisposed || switchingPage)
+            return;
+
         switchingPage = true;
+
         try
         {
-            // Only one child is visible in the normal sidebar workspace.
             foreach (Form other in MdiChildren)
             {
-                if (other != page && !other.IsDisposed && other.Visible)
+                if (other != page &&
+                    !other.IsDisposed &&
+                    other.Visible)
+                {
                     other.Hide();
+                }
             }
 
             if (page.WindowState != FormWindowState.Normal)
                 page.WindowState = FormWindowState.Normal;
+
             page.FormBorderStyle = FormBorderStyle.None;
             page.ControlBox = false;
             page.ShowInTaskbar = false;
-            if (!page.Visible) page.Show();
+
+            if (!page.Visible)
+                page.Show();
+
             LayoutWorkspaceArea();
             FitMdiPage(page);
             page.BringToFront();
             page.Activate();
             SyncSidebarFromPage(page.Text);
         }
-        finally { switchingPage = false; }
+        finally
+        {
+            switchingPage = false;
+        }
     }
 
     private void SyncActiveMdiPage()
     {
-        if (switchingPage) return;
+        if (switchingPage)
+            return;
+
         Form? active = ActiveMdiChild;
+
         if (active is not null && active.Visible)
         {
             FitMdiPage(active);
             SyncSidebarFromPage(active.Text);
         }
+
         EnsureShellZOrder();
     }
 
@@ -396,38 +611,63 @@ public partial class MainForm : Form
             "Statistics" => statisticsButton,
             _ => null
         };
-        if (selected is not null) SetActiveButton(selected);
+
+        if (selected is not null)
+            SetActiveButton(selected);
     }
 
     private void FitMdiPage(Form page)
     {
-        if (page.IsDisposed || !page.Visible || page.WindowState != FormWindowState.Normal)
+        if (page.IsDisposed ||
+            !page.Visible ||
+            page.WindowState != FormWindowState.Normal)
             return;
-        mdiSurface ??= Controls.OfType<MdiClient>().FirstOrDefault();
-        if (mdiSurface is null) return;
-        Rectangle bounds = new(Point.Empty, mdiSurface.ClientSize);
-        if (page.Bounds != bounds) page.Bounds = bounds;
+
+        mdiSurface ??=
+            Controls.OfType<MdiClient>().FirstOrDefault();
+
+        if (mdiSurface is null)
+            return;
+
+        Rectangle bounds = new(
+            Point.Empty,
+            mdiSurface.ClientSize);
+
+        if (page.Bounds != bounds)
+            page.Bounds = bounds;
     }
 
     private void FitVisibleMdiPage()
     {
         foreach (Form page in MdiChildren)
-            if (page.Visible) FitMdiPage(page);
+        {
+            if (page.Visible)
+                FitMdiPage(page);
+        }
     }
 
     private void ShowAllMdiPages()
     {
         switchingPage = true;
+
         try
         {
             foreach (Form page in MdiChildren)
             {
-                if (page.IsDisposed) continue;
+                if (page.IsDisposed)
+                    continue;
+
                 page.FormBorderStyle = FormBorderStyle.Sizable;
                 page.ControlBox = true;
-                if (!page.Visible) page.Show();
+
+                if (!page.Visible)
+                    page.Show();
             }
         }
-        finally { switchingPage = false; }
+        finally
+        {
+            switchingPage = false;
+        }
     }
 }
+
