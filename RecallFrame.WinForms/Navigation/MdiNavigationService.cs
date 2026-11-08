@@ -9,6 +9,10 @@ using System.Diagnostics;
 
 namespace RecallFrame.WinForms.Navigation;
 
+using RecallFrame.DataAccess.Repositories;
+using RecallFrame.Services.AI;
+using RecallFrame.WinForms.Forms.Content;
+
 public sealed class MdiNavigationService : INavigationService
 {
     private readonly MainForm mainForm;
@@ -16,10 +20,18 @@ public sealed class MdiNavigationService : INavigationService
     private readonly Dictionary<string, Form> openPages =
         new(StringComparer.OrdinalIgnoreCase);
 
+
     // Shared services for the entire running application.
     private readonly SourceRepository sourceRepository = new();
     private readonly FolderMonitorService folderMonitor;
     private readonly ProcessingQueueService processingQueue;
+
+
+
+
+    
+
+    
 
     public MdiNavigationService(MainForm mainForm)
     {
@@ -153,7 +165,7 @@ public sealed class MdiNavigationService : INavigationService
             "home",
             "Home",
             "Your screenshot workspace is ready.",
-            () => new HomeForm(
+            () =>new HomeForm(
                 new ScreenshotRepository(),
                 SyncHomeAsync,
                 OpenScreenshotSources,
@@ -188,29 +200,48 @@ public sealed class MdiNavigationService : INavigationService
             )
         );
 
-    // SCREENSHOT DETAILS
+
+    // SCREENSHOT DETAILS - REAL FORM
     public void OpenScreenshotDetails(int screenshotId) =>
         OpenPage(
             $"details:{screenshotId}",
             "Screenshot Details",
-            $"Details for screenshot #{screenshotId}."
+            $"Details for screenshot #{screenshotId}.",
+            () => new ScreenshotDetailsForm(
+                screenshotId,
+                new ScreenshotRepository(),
+                this,
+                new TagRepository()
+            )
         );
 
-    // OCR READER
+    // OCR READER - REAL FORM
     public void OpenOcrReader(int screenshotId) =>
         OpenPage(
             $"ocr:{screenshotId}",
             "OCR Reader",
-            $"OCR text for screenshot #{screenshotId}."
+            $"OCR text for screenshot #{screenshotId}.",
+            () => new OcrReaderForm(
+                screenshotId,
+                new ScreenshotRepository(),
+                this
+            )
         );
 
     // AI DESCRIPTION
+    //يسوي generate للوصف
     public void OpenAiDescription(int screenshotId) =>
-        OpenPage(
-            $"ai:{screenshotId}",
-            "AI Description",
-            $"AI-generated description for screenshot #{screenshotId}."
-        );
+       OpenPage(
+           $"ai:{screenshotId}",
+           "AI Description",
+           $"AI-generated description for screenshot #{screenshotId}.",
+           () => new AiDescriptionForm(
+               screenshotId,
+               new ScreenshotRepository(),
+               this,
+               GeminiImageDescriptionService.FromEnvironment()
+           )
+       );
 
     // SMART SEARCH
     public void OpenSmartSearch() =>
