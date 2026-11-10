@@ -15,6 +15,9 @@ public partial class FavoritesForm : Form
         InitializeComponent();
         _screenshots = screenshots;
         _navigation = navigation;
+
+        // تحديث القائمة كل ما ترجعين للصفحة
+        Activated += async (_, _) => await LoadFavoritesAsync();
     }
 
     // عند فتح الشاشة نحمّل المفضلة
@@ -123,8 +126,8 @@ public partial class FavoritesForm : Form
         card.Controls.Add(lblName);
         card.Controls.Add(picture);
 
-        // الضغط على البطاقة يفتح معاينة الصورة (إذا التنقل مربوط)
-        EventHandler open = (_, _) => _navigation?.OpenImagePreview(item.ScreenshotId);
+        // الضغط على البطاقة يفتح تفاصيل الصورة
+        EventHandler open = (_, _) => _navigation?.OpenScreenshotDetails(item.ScreenshotId);
         card.Click += open;
         picture.Click += open;
         lblName.Click += open;

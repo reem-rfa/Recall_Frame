@@ -11,6 +11,9 @@ public partial class StatisticsForm : Form
     {
         InitializeComponent();
         _statistics = statistics;
+
+        // تحديث الأرقام كل ما ترجعين للصفحة
+        Activated += async (_, _) => await LoadStatisticsAsync();
     }
 
     // عند فتح الشاشة نجيب الأرقام
