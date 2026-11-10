@@ -8,11 +8,4 @@
 3. ضعي `eng.traineddata` (و`ara.traineddata`) داخل `RecallFrame.WinForms/tessdata/` — من tessdata_fast في GitHub.
 4. عدّلي Connection String في `RecallFrame.WinForms/App.config` إن لزم، ثم افتحي `RecallFrame.sln` وشغّلي.
 
-## الحالة
-Scaffold: الحل والعقود وSQL والتنقل المؤقت جاهزة. الصفحات الحالية (`TemporaryNavigationForm`) مؤقتة؛ Repositories وOCR والمراقبة والبحث لم تُنفَّذ بعد. لم يُثبَت Build كامل على كل الأجهزة بعد.
-
-## ملاحظة قاعدة محلية قديمة
-إن أنشأتِ القاعدة سابقًا من سكربت قديم، احذفيها (`DROP DATABASE RecallFrameDb`، بيانات اختبار فقط) ثم شغّلي 001 → 004.
-`App.config` يستخدم `(localdb)\MSSQLLocalDB`؛ إن كان جهازك على instance آخر (مثل `ProjectModels`) فعدّلي السطر محليًا ولا تدفعيه (`git update-index --skip-worktree`).
-
 التفاصيل: `Docs/PROJECT_STRUCTURE.md`، `Docs/CONTRACTS.md`، `Docs/TEAM_WORKFLOW.md`.
