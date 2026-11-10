@@ -36,10 +36,8 @@
             lblColValue = new Label();
             lblColCaption = new Label();
             pnlProcessing = new Panel();
-            lblFailedValue = new Label();
-            lblFailedCaption = new Label();
-            lblCompletedValue = new Label();
-            lblCompletedCaption = new Label();
+            pnlStorage = new Panel();
+            lblStorageTitle = new Label();
             lblProcessingTitle = new Label();
             pnlNote = new Panel();
             lblNoteText = new Label();
@@ -48,14 +46,13 @@
             lblOcrIcon = new Label();
             lblFavIcon = new Label();
             lblColIcon = new Label();
-            sepProcessing1 = new Panel();
-            sepProcessing2 = new Panel();
             lblNoteIcon = new Label();
             pnlTotal.SuspendLayout();
             pnlOcr.SuspendLayout();
             pnlFav.SuspendLayout();
             pnlCol.SuspendLayout();
             pnlProcessing.SuspendLayout();
+            pnlStorage.SuspendLayout();
             pnlNote.SuspendLayout();
             SuspendLayout();
             //
@@ -228,16 +225,27 @@
             //
             pnlProcessing.BackColor = Color.White;
             pnlProcessing.BorderStyle = BorderStyle.FixedSingle;
-            pnlProcessing.Controls.Add(lblFailedValue);
-            pnlProcessing.Controls.Add(lblFailedCaption);
-            pnlProcessing.Controls.Add(lblCompletedValue);
-            pnlProcessing.Controls.Add(lblCompletedCaption);
             pnlProcessing.Controls.Add(lblProcessingTitle);
-            pnlProcessing.Controls.Add(sepProcessing1);
-            pnlProcessing.Controls.Add(sepProcessing2);
             pnlProcessing.Location = new Point(30, 295);
             pnlProcessing.Name = "pnlProcessing";
-            pnlProcessing.Size = new Size(425, 140);
+            pnlProcessing.Size = new Size(425, 228);
+            //
+            // pnlStorage
+            //
+            pnlStorage.BackColor = Color.White;
+            pnlStorage.BorderStyle = BorderStyle.FixedSingle;
+            pnlStorage.Controls.Add(lblStorageTitle);
+            pnlStorage.Location = new Point(470, 295);
+            pnlStorage.Name = "pnlStorage";
+            pnlStorage.Size = new Size(425, 228);
+            //
+            // lblStorageTitle
+            //
+            lblStorageTitle.AutoSize = true;
+            lblStorageTitle.Font = new Font("Segoe UI", 11F);
+            lblStorageTitle.Location = new Point(15, 15);
+            lblStorageTitle.Name = "lblStorageTitle";
+            lblStorageTitle.Text = "Storage overview";
             //
             // lblProcessingTitle
             //
@@ -247,41 +255,6 @@
             lblProcessingTitle.Name = "lblProcessingTitle";
             lblProcessingTitle.Text = "Processing overview";
             //
-            // lblCompletedCaption
-            //
-            lblCompletedCaption.AutoSize = true;
-            lblCompletedCaption.ForeColor = Color.FromArgb(107, 114, 128);
-            lblCompletedCaption.Location = new Point(15, 62);
-            lblCompletedCaption.Name = "lblCompletedCaption";
-            lblCompletedCaption.Text = "Successfully processed";
-            //
-            // lblCompletedValue
-            //
-            lblCompletedValue.Font = new Font("Segoe UI", 9F, FontStyle.Bold);
-            lblCompletedValue.Location = new Point(300, 62);
-            lblCompletedValue.Name = "lblCompletedValue";
-            lblCompletedValue.Size = new Size(105, 20);
-            lblCompletedValue.Text = "0";
-            lblCompletedValue.TextAlign = ContentAlignment.MiddleRight;
-            //
-            // lblFailedCaption
-            //
-            lblFailedCaption.AutoSize = true;
-            lblFailedCaption.ForeColor = Color.FromArgb(107, 114, 128);
-            lblFailedCaption.Location = new Point(15, 104);
-            lblFailedCaption.Name = "lblFailedCaption";
-            lblFailedCaption.Text = "Failed";
-            //
-            // lblFailedValue
-            //
-            lblFailedValue.Font = new Font("Segoe UI", 9F, FontStyle.Bold);
-            lblFailedValue.ForeColor = Color.FromArgb(192, 57, 43);
-            lblFailedValue.Location = new Point(300, 104);
-            lblFailedValue.Name = "lblFailedValue";
-            lblFailedValue.Size = new Size(105, 20);
-            lblFailedValue.Text = "0";
-            lblFailedValue.TextAlign = ContentAlignment.MiddleRight;
-            //
             // pnlNote
             //
             pnlNote.BackColor = Color.FromArgb(245, 247, 249);
@@ -289,7 +262,7 @@
             pnlNote.Controls.Add(lblNoteText);
             pnlNote.Controls.Add(lblNoteTitle);
             pnlNote.Controls.Add(lblNoteIcon);
-            pnlNote.Location = new Point(30, 455);
+            pnlNote.Location = new Point(30, 543);
             pnlNote.Name = "pnlNote";
             pnlNote.Size = new Size(865, 65);
             //
@@ -353,20 +326,6 @@
             lblColIcon.Text = "\uE8B7";
             lblColIcon.TextAlign = ContentAlignment.MiddleCenter;
             //
-            // sepProcessing1
-            //
-            sepProcessing1.BackColor = Color.FromArgb(229, 231, 235);
-            sepProcessing1.Location = new Point(15, 50);
-            sepProcessing1.Name = "sepProcessing1";
-            sepProcessing1.Size = new Size(390, 1);
-            //
-            // sepProcessing2
-            //
-            sepProcessing2.BackColor = Color.FromArgb(229, 231, 235);
-            sepProcessing2.Location = new Point(15, 92);
-            sepProcessing2.Name = "sepProcessing2";
-            sepProcessing2.Size = new Size(390, 1);
-            //
             // lblNoteIcon
             //
             lblNoteIcon.Font = new Font("Segoe MDL2 Assets", 12F);
@@ -383,8 +342,9 @@
             AutoScaleMode = AutoScaleMode.Font;
             AutoScroll = true;
             BackColor = Color.White;
-            ClientSize = new Size(930, 550);
+            ClientSize = new Size(930, 630);
             Controls.Add(pnlNote);
+            Controls.Add(pnlStorage);
             Controls.Add(pnlProcessing);
             Controls.Add(pnlCol);
             Controls.Add(pnlFav);
@@ -406,6 +366,8 @@
             pnlCol.PerformLayout();
             pnlProcessing.ResumeLayout(false);
             pnlProcessing.PerformLayout();
+            pnlStorage.ResumeLayout(false);
+            pnlStorage.PerformLayout();
             pnlNote.ResumeLayout(false);
             pnlNote.PerformLayout();
             ResumeLayout(false);
@@ -434,10 +396,8 @@
         private Label lblColNote;
         private Panel pnlProcessing;
         private Label lblProcessingTitle;
-        private Label lblCompletedCaption;
-        private Label lblCompletedValue;
-        private Label lblFailedCaption;
-        private Label lblFailedValue;
+        private Panel pnlStorage;
+        private Label lblStorageTitle;
         private Panel pnlNote;
         private Label lblNoteTitle;
         private Label lblNoteText;
@@ -445,8 +405,6 @@
         private Label lblOcrIcon;
         private Label lblFavIcon;
         private Label lblColIcon;
-        private Panel sepProcessing1;
-        private Panel sepProcessing2;
         private Label lblNoteIcon;
     }
 }

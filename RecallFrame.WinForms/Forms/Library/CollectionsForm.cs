@@ -14,6 +14,20 @@ public partial class CollectionsForm : Form
         InitializeComponent();
         _collections = collections;
         _screenshots = screenshots;
+
+        // الشاشة تتمدد مع حجم الصفحة (مثل Home)
+        flpCollections.Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
+        pnlNote.Anchor = AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
+        btnNew.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+
+        // نص الملاحظة ينزل سطر جديد إذا الصفحة ضيقة
+        lblNoteText.AutoSize = false;
+        lblNoteText.Width = pnlNote.ClientSize.Width - lblNoteText.Left - 10;
+        lblNoteText.Height = pnlNote.ClientSize.Height - lblNoteText.Top;
+        lblNoteText.Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
+
+        // نعيد توزيع البطاقات كل ما يتغير العرض
+        flpCollections.Resize += (_, _) => ResizeCards();
     }
 
     // عند فتح الشاشة نحمّل المجموعات
@@ -38,6 +52,8 @@ public partial class CollectionsForm : Form
                 var items = await _collections.GetScreenshotsAsync(collection.CollectionId);
                 flpCollections.Controls.Add(CreateCard(collection, items));
             }
+
+            ResizeCards();
         }
         catch (Exception ex)
         {
@@ -267,6 +283,11 @@ public partial class CollectionsForm : Form
         var smallTop = CreatePicture(items, 1, new Point(W(198), 0), new Size(W(96), W(90)));
         var smallBottom = CreatePicture(items, 2, new Point(W(198), W(92)), new Size(W(96), W(91)));
 
+        // الصورة الكبيرة تتمدد مع البطاقة، والصغار تلزق يمين
+        bigPicture.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+        smallTop.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+        smallBottom.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+
         // شريط فوق الصورة الكبيرة فيه أيقونة المجلد والاسم والعدد
         var overlay = new Panel
         {
@@ -293,7 +314,8 @@ public partial class CollectionsForm : Form
             BackColor = Color.Transparent,
             AutoEllipsis = true,
             Location = new Point(W(52), W(8)),
-            Size = new Size(W(140), W(22))
+            Size = new Size(W(140), W(22)),
+            Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right
         };
 
         var lblCount = new Label
@@ -344,6 +366,22 @@ public partial class CollectionsForm : Form
             control.Click += open;
 
         return card;
+    }
+
+    // توزيع البطاقات على عرض الصفحة بالتساوي (مثل Home)
+    private void ResizeCards()
+    {
+        int gap = LogicalToDeviceUnits(12);
+        int available = flpCollections.ClientSize.Width - SystemInformation.VerticalScrollBarWidth;
+
+        // كم بطاقة تدخل في السطر (كل بطاقة 300 على الأقل)
+        int columns = Math.Max(1, available / LogicalToDeviceUnits(300));
+        int width = available / columns - gap;
+
+        flpCollections.SuspendLayout();
+        foreach (Control card in flpCollections.Controls)
+            card.Width = width;
+        flpCollections.ResumeLayout();
     }
 
     // صورة من الكولاج (رمادي فاتح إذا ما فيه صورة كافية)
