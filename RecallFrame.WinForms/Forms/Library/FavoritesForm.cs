@@ -1,0 +1,181 @@
+﻿using System.Globalization;
+using RecallFrame.Core.Interfaces;
+using RecallFrame.Core.Models;
+
+namespace RecallFrame.WinForms.Forms.Library;
+
+// شاشة المفضلة: تعرض الصور اللي عليها نجمة، الأحدث أولًا
+public partial class FavoritesForm : Form
+{
+    private readonly IScreenshotRepository _screenshots;
+    private readonly INavigationService? _navigation;
+
+    public FavoritesForm(IScreenshotRepository screenshots, INavigationService? navigation = null)
+    {
+        InitializeComponent();
+        _screenshots = screenshots;
+        _navigation = navigation;
+
+        // تحديث القائمة كل ما ترجعين للصفحة
+        Activated += async (_, _) => await LoadFavoritesAsync();
+    }
+
+    // عند فتح الشاشة نحمّل المفضلة
+    private async void FavoritesForm_Load(object? sender, EventArgs e)
+    {
+        await LoadFavoritesAsync();
+    }
+
+    // 1) تحميل الصور المفضلة وعرضها كبطاقات
+    private async Task LoadFavoritesAsync()
+    {
+        try
+        {
+            ClearCards();
+
+            // مؤقتًا: نجيب أحدث الصور ونفلتر المفضلة
+            // (إذا أضافت الليدر GetFavoritesAsync نستبدل هالسطرين بسطر واحد)
+            var recent = await _screenshots.GetRecentAsync(1000);
+            var favorites = recent.Where(s => s.IsFavorite).ToList();
+
+            lblCount.Text = favorites.Count == 1 ? "1 favorite" : favorites.Count + " favorites";
+            lblEmpty.Visible = favorites.Count == 0;
+
+            foreach (var item in favorites)
+                flpFavorites.Controls.Add(CreateCard(item));
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show("تعذر تحميل المفضلة: " + ex.Message, "Favorites",
+                MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
+    }
+
+    // 2) إزالة صورة من المفضلة (الصورة نفسها تبقى في المكتبة)
+    private async Task RemoveFromFavoritesAsync(ScreenshotItem item)
+    {
+        try
+        {
+            await _screenshots.SetFavoriteAsync(item.ScreenshotId, false);
+            await LoadFavoritesAsync();
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show("تعذر إزالة الصورة من المفضلة: " + ex.Message, "Favorites",
+                MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
+    }
+
+    // إنشاء بطاقة: صورة + نجمة + عنوان + تاريخ
+    private Panel CreateCard(ScreenshotItem item)
+    {
+        int W(int value) => LogicalToDeviceUnits(value);
+
+        var card = new Panel
+        {
+            Size = new Size(W(296), W(232)),
+            Margin = new Padding(W(6)),
+            BackColor = Color.White,
+            Cursor = Cursors.Hand
+        };
+
+        var picture = new PictureBox
+        {
+            Location = new Point(0, 0),
+            Size = new Size(W(296), W(172)),
+            SizeMode = PictureBoxSizeMode.Zoom,
+            BorderStyle = BorderStyle.FixedSingle,
+            BackColor = Color.FromArgb(245, 247, 249),
+            Image = LoadThumbnail(item.FilePath)
+        };
+
+        // زر النجمة: الضغط عليه يشيل الصورة من المفضلة
+        var btnStar = new Button
+        {
+            Text = "\uE735",
+            Font = new Font("Segoe MDL2 Assets", 11F),
+            ForeColor = Color.FromArgb(234, 179, 8),
+            BackColor = Color.White,
+            FlatStyle = FlatStyle.Flat,
+            Size = new Size(W(34), W(34)),
+            Location = new Point(W(252), W(128)),
+            Cursor = Cursors.Hand
+        };
+        btnStar.FlatAppearance.BorderColor = Color.FromArgb(229, 231, 235);
+        btnStar.Click += async (_, _) => await RemoveFromFavoritesAsync(item);
+        picture.Controls.Add(btnStar);
+
+        var lblName = new Label
+        {
+            Text = item.Title,
+            Font = new Font("Segoe UI", 10.5F, FontStyle.Bold),
+            AutoEllipsis = true,
+            Location = new Point(0, W(180)),
+            Size = new Size(W(296), W(24))
+        };
+
+        var lblDate = new Label
+        {
+            Text = FormatDate(item.AddedAt),
+            ForeColor = Color.FromArgb(107, 114, 128),
+            AutoSize = true,
+            Location = new Point(0, W(206))
+        };
+
+        card.Controls.Add(lblDate);
+        card.Controls.Add(lblName);
+        card.Controls.Add(picture);
+
+        // الضغط على البطاقة يفتح تفاصيل الصورة
+        EventHandler open = (_, _) => _navigation?.OpenScreenshotDetails(item.ScreenshotId);
+        card.Click += open;
+        picture.Click += open;
+        lblName.Click += open;
+        lblDate.Click += open;
+
+        return card;
+    }
+
+    // التاريخ مثل Figma: Today, 10:42 AM / Yesterday, 4:31 PM / May 18, 11:22 AM
+    private static string FormatDate(DateTime date)
+    {
+        var culture = CultureInfo.GetCultureInfo("en-US");
+        var time = date.ToString("h:mm tt", culture);
+
+        if (date.Date == DateTime.Today)
+            return "Today, " + time;
+        if (date.Date == DateTime.Today.AddDays(-1))
+            return "Yesterday, " + time;
+        return date.ToString("MMM d", culture) + ", " + time;
+    }
+
+    // مسح البطاقات القديمة وتحرير الصور (عشان ما تنقفل ملفات الصور)
+    private void ClearCards()
+    {
+        foreach (Control card in flpFavorites.Controls.Cast<Control>().ToList())
+        {
+            foreach (var picture in card.Controls.OfType<PictureBox>())
+                picture.Image?.Dispose();
+            card.Dispose();
+        }
+        flpFavorites.Controls.Clear();
+    }
+
+    // تحميل صورة مصغرة بدون قفل الملف (ترجع null إذا الملف مفقود)
+    private static Image? LoadThumbnail(string path)
+    {
+        if (!File.Exists(path))
+            return null;
+
+        try
+        {
+            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+            using var image = Image.FromStream(stream);
+            return new Bitmap(image);
+        }
+        catch
+        {
+            return null;
+        }
+    }
+}
