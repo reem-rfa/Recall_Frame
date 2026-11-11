@@ -12,6 +12,7 @@ namespace RecallFrame.WinForms.Navigation;
 using RecallFrame.DataAccess.Repositories;
 using RecallFrame.Services.AI;
 using RecallFrame.WinForms.Forms.Content;
+using RecallFrame.WinForms.Forms.Library;
 
 public sealed class MdiNavigationService : INavigationService
 {
@@ -273,18 +274,26 @@ public sealed class MdiNavigationService : INavigationService
 
     // COLLECTIONS
     public void OpenCollections() =>
-        OpenPage(
-            "collections",
-            "Collections",
-            "Organize screenshots into curated collections."
-        );
+         OpenPage(
+             "collections",
+             "Collections",
+             "Organize screenshots into curated collections.",
+             () => new CollectionsForm(
+                 new CollectionRepository(),
+                 new ScreenshotRepository()
+             )
+         );
 
     // FAVORITES
     public void OpenFavorites() =>
         OpenPage(
             "favorites",
             "Favorites",
-            "Your favorite screenshots appear here."
+            "Your favorite screenshots appear here.",
+            () => new FavoritesForm(
+                new ScreenshotRepository(),
+                this
+            )
         );
 
     // STATISTICS
@@ -292,7 +301,10 @@ public sealed class MdiNavigationService : INavigationService
         OpenPage(
             "statistics",
             "Statistics",
-            "Insights into your screenshot library."
+            "Insights into your screenshot library.",
+            () => new StatisticsForm(
+                new StatisticsRepository()
+            )
         );
 
     // SHARED MDI NAVIGATION
