@@ -16,6 +16,12 @@ public partial class FavoritesForm : Form
         _screenshots = screenshots;
         _navigation = navigation;
 
+        // منطقة البطاقات تتمدد مع حجم الصفحة (مثل Home)
+        flpFavorites.Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
+
+        // نعيد توزيع البطاقات كل ما يتغير العرض
+        flpFavorites.Resize += (_, _) => ResizeCards();
+
         // تحديث القائمة كل ما ترجعين للصفحة
         Activated += async (_, _) => await LoadFavoritesAsync();
     }
@@ -43,6 +49,8 @@ public partial class FavoritesForm : Form
 
             foreach (var item in favorites)
                 flpFavorites.Controls.Add(CreateCard(item));
+
+            ResizeCards();
         }
         catch (Exception ex)
         {
@@ -86,7 +94,8 @@ public partial class FavoritesForm : Form
             SizeMode = PictureBoxSizeMode.Zoom,
             BorderStyle = BorderStyle.FixedSingle,
             BackColor = Color.FromArgb(245, 247, 249),
-            Image = LoadThumbnail(item.FilePath)
+            Image = LoadThumbnail(item.FilePath),
+            Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right
         };
 
         // زر النجمة: الضغط عليه يشيل الصورة من المفضلة
@@ -99,7 +108,8 @@ public partial class FavoritesForm : Form
             FlatStyle = FlatStyle.Flat,
             Size = new Size(W(34), W(34)),
             Location = new Point(W(252), W(128)),
-            Cursor = Cursors.Hand
+            Cursor = Cursors.Hand,
+            Anchor = AnchorStyles.Top | AnchorStyles.Right
         };
         btnStar.FlatAppearance.BorderColor = Color.FromArgb(229, 231, 235);
         btnStar.Click += async (_, _) => await RemoveFromFavoritesAsync(item);
@@ -111,7 +121,8 @@ public partial class FavoritesForm : Form
             Font = new Font("Segoe UI", 10.5F, FontStyle.Bold),
             AutoEllipsis = true,
             Location = new Point(0, W(180)),
-            Size = new Size(W(296), W(24))
+            Size = new Size(W(296), W(24)),
+            Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right
         };
 
         var lblDate = new Label
@@ -134,6 +145,22 @@ public partial class FavoritesForm : Form
         lblDate.Click += open;
 
         return card;
+    }
+
+    // توزيع البطاقات على عرض الصفحة بالتساوي (مثل Home)
+    private void ResizeCards()
+    {
+        int gap = LogicalToDeviceUnits(12);
+        int available = flpFavorites.ClientSize.Width - SystemInformation.VerticalScrollBarWidth;
+
+        // كم بطاقة تدخل في السطر (كل بطاقة 300 على الأقل)
+        int columns = Math.Max(1, available / LogicalToDeviceUnits(300));
+        int width = available / columns - gap;
+
+        flpFavorites.SuspendLayout();
+        foreach (Control card in flpFavorites.Controls)
+            card.Width = width;
+        flpFavorites.ResumeLayout();
     }
 
     // التاريخ مثل Figma: Today, 10:42 AM / Yesterday, 4:31 PM / May 18, 11:22 AM
