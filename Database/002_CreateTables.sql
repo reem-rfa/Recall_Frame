@@ -36,10 +36,8 @@ CREATE TABLE dbo.ProcessingJobs (
     Status       NVARCHAR(20) NOT NULL CONSTRAINT DF_Jobs_Status DEFAULT N'Pending'
                  CONSTRAINT CK_Jobs_Status CHECK (Status IN (N'Pending', N'Processing', N'Completed', N'Failed')),
     CreatedAt    DATETIME2 NOT NULL CONSTRAINT DF_Jobs_CreatedAt DEFAULT SYSDATETIME(),
-    StartedAt    DATETIME2 NULL,
     CompletedAt  DATETIME2 NULL,
-    AttemptCount INT NOT NULL CONSTRAINT DF_Jobs_AttemptCount DEFAULT 0,
-    ErrorMessage NVARCHAR(MAX) NULL
+    ErrorMessage NVARCHAR(2000) NULL
 );
 
 IF OBJECT_ID(N'dbo.Tags', N'U') IS NULL

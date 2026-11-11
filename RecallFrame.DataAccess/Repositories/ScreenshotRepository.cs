@@ -1,110 +1,219 @@
+using System.Configuration;
+using System.Data;
 using Microsoft.Data.SqlClient;
 using RecallFrame.Core.Enums;
 using RecallFrame.Core.Interfaces;
 using RecallFrame.Core.Models;
-using RecallFrame.DataAccess.Database;
 
 namespace RecallFrame.DataAccess.Repositories;
 
-// الباب الوحيد لجدول Screenshots. كل SQL الخاص بالصور هنا فقط، والفورمات تنادي IScreenshotRepository.
 public class ScreenshotRepository : IScreenshotRepository
 {
-    private const string SelectColumns =
-        "ScreenshotId, SourceId, FilePath, FileName, Title, OcrText, AiDescription, OcrStatus, " +
-        "IsFavorite, CapturedAt, AddedAt, FileSize, Width, Height";
+    private readonly string _connectionString;
 
-    public async Task<int> InsertAsync(ScreenshotItem s)
+    public ScreenshotRepository(string? connectionString = null)
+    {
+        _connectionString = connectionString
+            ?? ConfigurationManager.ConnectionStrings["RecallFrameDatabase"]?.ConnectionString
+            ?? "Server=(localdb)\\MSSQLLocalDB;Database=RecallFrameDb;Trusted_Connection=True;TrustServerCertificate=True;";
+    }
+
+    public async Task<int> InsertAsync(ScreenshotItem screenshot)
     {
         const string sql = @"
-INSERT INTO dbo.Screenshots (SourceId, FilePath, FileName, Title, OcrStatus, CapturedAt, FileSize, Width, Height)
-OUTPUT INSERTED.ScreenshotId
-VALUES (@SourceId, @FilePath, @FileName, @Title, @OcrStatus, @CapturedAt, @FileSize, @Width, @Height);";
+            INSERT INTO dbo.Screenshots 
+            (SourceId, FilePath, FileName, Title, OcrText, AiDescription, OcrStatus, IsFavorite, CapturedAt, AddedAt, FileSize, Width, Height)
+            VALUES 
+            (@SourceId, @FilePath, @FileName, @Title, @OcrText, @AiDescription, @OcrStatus, @IsFavorite, @CapturedAt, SYSDATETIME(), @FileSize, @Width, @Height);
+            SELECT SCOPE_IDENTITY();";
 
-        await using var conn = SqlConnectionFactory.CreateConnection();
-        await using var cmd = new SqlCommand(sql, conn);
-        cmd.Parameters.AddWithValue("@SourceId", s.SourceId);
-        cmd.Parameters.AddWithValue("@FilePath", s.FilePath);
-        cmd.Parameters.AddWithValue("@FileName", s.FileName);
-        cmd.Parameters.AddWithValue("@Title", s.Title);
-        cmd.Parameters.AddWithValue("@OcrStatus", s.OcrStatus.ToString());
-        cmd.Parameters.AddWithValue("@CapturedAt", s.CapturedAt);
-        cmd.Parameters.AddWithValue("@FileSize", s.FileSize);
-        cmd.Parameters.AddWithValue("@Width", s.Width);
-        cmd.Parameters.AddWithValue("@Height", s.Height);
-        await conn.OpenAsync();
-        return (int)(await cmd.ExecuteScalarAsync())!;
+        await using var connection = new SqlConnection(_connectionString);
+        await connection.OpenAsync();
+
+        await using var command = new SqlCommand(sql, connection);
+        command.Parameters.AddWithValue("@SourceId", screenshot.SourceId);
+        command.Parameters.AddWithValue("@FilePath", screenshot.FilePath);
+        command.Parameters.AddWithValue("@FileName", screenshot.FileName);
+        command.Parameters.AddWithValue("@Title", screenshot.Title);
+        command.Parameters.AddWithValue("@OcrText", (object?)screenshot.OcrText ?? DBNull.Value);
+        command.Parameters.AddWithValue("@AiDescription", (object?)screenshot.AiDescription ?? DBNull.Value);
+        command.Parameters.AddWithValue("@OcrStatus", screenshot.OcrStatus.ToString());
+        command.Parameters.AddWithValue("@IsFavorite", screenshot.IsFavorite);
+        command.Parameters.AddWithValue("@CapturedAt", screenshot.CapturedAt);
+        command.Parameters.AddWithValue("@FileSize", screenshot.FileSize);
+        command.Parameters.AddWithValue("@Width", screenshot.Width);
+        command.Parameters.AddWithValue("@Height", screenshot.Height);
+
+        var result = await command.ExecuteScalarAsync();
+        var id = Convert.ToInt32(result);
+        screenshot.ScreenshotId = id;
+        return id;
     }
 
     public async Task<ScreenshotItem?> GetByIdAsync(int screenshotId)
     {
-        await using var conn = SqlConnectionFactory.CreateConnection();
-        await using var cmd = new SqlCommand(
-            $"SELECT {SelectColumns} FROM dbo.Screenshots WHERE ScreenshotId = @Id", conn);
-        cmd.Parameters.AddWithValue("@Id", screenshotId);
-        await conn.OpenAsync();
-        await using var r = await cmd.ExecuteReaderAsync();
-        return await r.ReadAsync() ? Map(r) : null;
+        const string sql = @"
+            SELECT 
+                ScreenshotId, SourceId, FilePath, FileName, Title, 
+                OcrText, AiDescription, OcrStatus, IsFavorite, 
+                CapturedAt, AddedAt, FileSize, Width, Height
+            FROM dbo.Screenshots
+            WHERE ScreenshotId = @ScreenshotId;";
+
+        await using var connection = new SqlConnection(_connectionString);
+        await connection.OpenAsync();
+
+        await using var command = new SqlCommand(sql, connection);
+        command.Parameters.AddWithValue("@ScreenshotId", screenshotId);
+
+        await using var reader = await command.ExecuteReaderAsync();
+        if (await reader.ReadAsync())
+        {
+            return MapScreenshot(reader);
+        }
+
+        return null;
     }
 
     public async Task<IReadOnlyList<ScreenshotItem>> GetRecentAsync(int count)
     {
+        const string sql = @"
+            SELECT TOP (@Count)
+                ScreenshotId, SourceId, FilePath, FileName, Title, 
+                OcrText, AiDescription, OcrStatus, IsFavorite, 
+                CapturedAt, AddedAt, FileSize, Width, Height
+            FROM dbo.Screenshots
+            ORDER BY AddedAt DESC, ScreenshotId DESC;";
+
         var list = new List<ScreenshotItem>();
-        await using var conn = SqlConnectionFactory.CreateConnection();
-        await using var cmd = new SqlCommand(
-            $"SELECT TOP (@Count) {SelectColumns} FROM dbo.Screenshots ORDER BY AddedAt DESC, ScreenshotId DESC", conn);
-        cmd.Parameters.AddWithValue("@Count", count);
-        await conn.OpenAsync();
-        await using var r = await cmd.ExecuteReaderAsync();
-        while (await r.ReadAsync()) list.Add(Map(r));
+
+        await using var connection = new SqlConnection(_connectionString);
+        await connection.OpenAsync();
+
+        await using var command = new SqlCommand(sql, connection);
+        command.Parameters.AddWithValue("@Count", count <= 0 ? 50 : count);
+
+        await using var reader = await command.ExecuteReaderAsync();
+        while (await reader.ReadAsync())
+        {
+            list.Add(MapScreenshot(reader));
+        }
+
         return list;
     }
 
-    public Task UpdateTitleAsync(int id, string title) =>
-        ExecAsync("UPDATE dbo.Screenshots SET Title = @V WHERE ScreenshotId = @Id", id, title);
-
-    public Task UpdateOcrTextAsync(int id, string ocrText, OcrStatus status) =>
-        ExecAsync("UPDATE dbo.Screenshots SET OcrText = @V, OcrStatus = @S WHERE ScreenshotId = @Id",
-                  id, ocrText, status.ToString());
-
-    public Task SetOcrStatusAsync(int id, OcrStatus status) =>
-        ExecAsync("UPDATE dbo.Screenshots SET OcrStatus = @V WHERE ScreenshotId = @Id", id, status.ToString());
-
-    public Task UpdateAiDescriptionAsync(int id, string description) =>
-        ExecAsync("UPDATE dbo.Screenshots SET AiDescription = @V WHERE ScreenshotId = @Id", id, description);
-
-    public Task SetFavoriteAsync(int id, bool isFavorite) =>
-        ExecAsync("UPDATE dbo.Screenshots SET IsFavorite = @V WHERE ScreenshotId = @Id", id, isFavorite);
-
-    public Task DeleteAsync(int id) =>
-        ExecAsync("DELETE FROM dbo.Screenshots WHERE ScreenshotId = @Id", id, null);
-
-    // ينفّذ أمرًا بسيطًا: @Id دائمًا، و@V و@S اختياريان.
-    private static async Task ExecAsync(string sql, int id, object? value, object? status = null)
+    public async Task UpdateTitleAsync(int screenshotId, string title)
     {
-        await using var conn = SqlConnectionFactory.CreateConnection();
-        await using var cmd = new SqlCommand(sql, conn);
-        cmd.Parameters.AddWithValue("@Id", id);
-        if (sql.Contains("@V")) cmd.Parameters.AddWithValue("@V", value ?? DBNull.Value);
-        if (sql.Contains("@S")) cmd.Parameters.AddWithValue("@S", status ?? DBNull.Value);
-        await conn.OpenAsync();
-        await cmd.ExecuteNonQueryAsync();
+        const string sql = "UPDATE dbo.Screenshots SET Title = @Title WHERE ScreenshotId = @ScreenshotId;";
+
+        await using var connection = new SqlConnection(_connectionString);
+        await connection.OpenAsync();
+
+        await using var command = new SqlCommand(sql, connection);
+        command.Parameters.AddWithValue("@Title", title);
+        command.Parameters.AddWithValue("@ScreenshotId", screenshotId);
+
+        await command.ExecuteNonQueryAsync();
     }
 
-    private static ScreenshotItem Map(SqlDataReader r) => new()
+    public async Task UpdateOcrTextAsync(int screenshotId, string ocrText, OcrStatus status)
     {
-        ScreenshotId = r.GetInt32(0),
-        SourceId = r.GetInt32(1),
-        FilePath = r.GetString(2),
-        FileName = r.GetString(3),
-        Title = r.GetString(4),
-        OcrText = r.IsDBNull(5) ? null : r.GetString(5),
-        AiDescription = r.IsDBNull(6) ? null : r.GetString(6),
-        OcrStatus = Enum.Parse<OcrStatus>(r.GetString(7)),
-        IsFavorite = r.GetBoolean(8),
-        CapturedAt = r.GetDateTime(9),
-        AddedAt = r.GetDateTime(10),
-        FileSize = r.GetInt64(11),
-        Width = r.GetInt32(12),
-        Height = r.GetInt32(13)
-    };
+        const string sql = @"
+            UPDATE dbo.Screenshots 
+            SET OcrText = @OcrText, OcrStatus = @Status 
+            WHERE ScreenshotId = @ScreenshotId;";
+
+        await using var connection = new SqlConnection(_connectionString);
+        await connection.OpenAsync();
+
+        await using var command = new SqlCommand(sql, connection);
+        command.Parameters.AddWithValue("@OcrText", (object?)ocrText ?? DBNull.Value);
+        command.Parameters.AddWithValue("@Status", status.ToString());
+        command.Parameters.AddWithValue("@ScreenshotId", screenshotId);
+
+        await command.ExecuteNonQueryAsync();
+    }
+
+    public async Task SetOcrStatusAsync(int screenshotId, OcrStatus status)
+    {
+        const string sql = "UPDATE dbo.Screenshots SET OcrStatus = @Status WHERE ScreenshotId = @ScreenshotId;";
+
+        await using var connection = new SqlConnection(_connectionString);
+        await connection.OpenAsync();
+
+        await using var command = new SqlCommand(sql, connection);
+        command.Parameters.AddWithValue("@Status", status.ToString());
+        command.Parameters.AddWithValue("@ScreenshotId", screenshotId);
+
+        await command.ExecuteNonQueryAsync();
+    }
+
+    public async Task UpdateAiDescriptionAsync(int screenshotId, string description)
+    {
+        const string sql = "UPDATE dbo.Screenshots SET AiDescription = @AiDescription WHERE ScreenshotId = @ScreenshotId;";
+
+        await using var connection = new SqlConnection(_connectionString);
+        await connection.OpenAsync();
+
+        await using var command = new SqlCommand(sql, connection);
+        command.Parameters.AddWithValue("@AiDescription", (object?)description ?? DBNull.Value);
+        command.Parameters.AddWithValue("@ScreenshotId", screenshotId);
+
+        await command.ExecuteNonQueryAsync();
+    }
+
+    public async Task SetFavoriteAsync(int screenshotId, bool isFavorite)
+    {
+        const string sql = "UPDATE dbo.Screenshots SET IsFavorite = @IsFavorite WHERE ScreenshotId = @ScreenshotId;";
+
+        await using var connection = new SqlConnection(_connectionString);
+        await connection.OpenAsync();
+
+        await using var command = new SqlCommand(sql, connection);
+        command.Parameters.AddWithValue("@IsFavorite", isFavorite);
+        command.Parameters.AddWithValue("@ScreenshotId", screenshotId);
+
+        await command.ExecuteNonQueryAsync();
+    }
+
+    public async Task DeleteAsync(int screenshotId)
+    {
+        const string sql = "DELETE FROM dbo.Screenshots WHERE ScreenshotId = @ScreenshotId;";
+
+        await using var connection = new SqlConnection(_connectionString);
+        await connection.OpenAsync();
+
+        await using var command = new SqlCommand(sql, connection);
+        command.Parameters.AddWithValue("@ScreenshotId", screenshotId);
+
+        await command.ExecuteNonQueryAsync();
+    }
+
+    private static ScreenshotItem MapScreenshot(SqlDataReader reader)
+    {
+        var statusStr = reader.GetString(7);
+        if (!Enum.TryParse<OcrStatus>(statusStr, out var status))
+        {
+            status = OcrStatus.Pending;
+        }
+
+        return new ScreenshotItem
+        {
+            ScreenshotId = reader.GetInt32(0),
+            SourceId = reader.GetInt32(1),
+            FilePath = reader.GetString(2),
+            FileName = reader.GetString(3),
+            Title = reader.GetString(4),
+            OcrText = reader.IsDBNull(5) ? null : reader.GetString(5),
+            AiDescription = reader.IsDBNull(6) ? null : reader.GetString(6),
+            OcrStatus = status,
+            IsFavorite = reader.GetBoolean(8),
+            CapturedAt = reader.GetDateTime(9),
+            AddedAt = reader.GetDateTime(10),
+            FileSize = reader.GetInt64(11),
+            Width = reader.GetInt32(12),
+            Height = reader.GetInt32(13)
+        };
+    }
 }
+

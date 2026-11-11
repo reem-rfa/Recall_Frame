@@ -1,3 +1,4 @@
+using RecallFrame.WinForms.Forms;
 
 using System.Configuration;
 using RecallFrame.DataAccess.Database;
@@ -14,6 +15,9 @@ static class Program
     static void Main()
     {
         ApplicationConfiguration.Initialize();
+Roz
+        Application.Run(new HomeForm());
+
 
         SqlConnectionFactory.Initialize(
             ConfigurationManager
@@ -41,6 +45,7 @@ static class Program
                 .GetAwaiter()
                 .GetResult();
         }
+ main
     }
 }
 
