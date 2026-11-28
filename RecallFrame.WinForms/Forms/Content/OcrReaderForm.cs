@@ -2,6 +2,7 @@
 using RecallFrame.Core.Interfaces;
 using RecallFrame.Core.Enums;
 using RecallFrame.Services.OCR;
+using RecallFrame.DataAccess.Repositories;
 
 namespace RecallFrame.WinForms.Forms.Content;
 
@@ -21,15 +22,29 @@ public partial class OcrReaderForm : Form
         btnBack.Enabled = false; // Enabled only when a navigation service is supplied.
         btnBack.Click += BtnBack_Click;
     }
-    //هذا زر الحدث 
+    // Both the first opening of OCR Reader and the Re-run button use
+    // the same processing pipeline and update the same Processing Status job.
+    private bool _ocrInProgress;
+
     private async void BtnRerunOcr_Click(object? sender, EventArgs e)
     {
-        if (_repository == null || _screenshotId <= 0)
+        await RunOcrAsync();
+    }
+
+    private async Task RunOcrAsync()
+    {
+        if (_repository == null || _screenshotId <= 0 || _ocrInProgress || IsDisposed)
             return;
 
+        _ocrInProgress = true;
         btnRerunOcr.Enabled = false;
         prgLoading.Visible = true;
         lblStatusMessage.Text = "Extracting text...";
+        SetOcrStatusBadge(OcrStatus.Processing);
+
+        var jobs = new ProcessingJobRepository();
+        int? activeJobId = null;
+        bool alreadyCompleted = false;
 
         try
         {
@@ -42,68 +57,134 @@ public partial class OcrReaderForm : Form
                 return;
             }
 
+            // Rescans normally create a Pending job; support manually added
+            // screenshots too, and retry previously Failed jobs on user click.
+            var existing = await jobs.GetByScreenshotIdAsync(_screenshotId);
+            var job = existing.FirstOrDefault();
+            int? pendingJobId = null;
+            if (job == null)
+            {
+                pendingJobId = await jobs.InsertAsync(new RecallFrame.Core.Models.ProcessingJob
+                {
+                    ScreenshotId = _screenshotId,
+                    Status = OcrStatus.Pending,
+                    CreatedAt = DateTime.Now
+                });
+            }
+            else if (job.Status == OcrStatus.Completed)
+            {
+                // Preserve Completed when re-running OCR: one successful
+                // operation is enough for the overall status.
+                alreadyCompleted = true;
+            }
+            else if (job.Status == OcrStatus.Processing)
+            {
+                await LoadScreenshotInfoAsync();
+                if (!IsDisposed)
+                    lblStatusMessage.Text = "OCR is already processing this screenshot.";
+                return;
+            }
+            else
+            {
+                pendingJobId = job.JobId;
+                if (job.Status == OcrStatus.Failed)
+                    await jobs.ResetForRetryAsync(job.JobId);
+            }
+
+            if (pendingJobId is int jobId)
+            {
+                try
+                {
+                    await jobs.MarkProcessingAsync(jobId, DateTime.Now);
+                    activeJobId = jobId;
+                }
+                catch (InvalidOperationException)
+                {
+                    var currentJob = await jobs.GetByIdAsync(jobId);
+                    if (currentJob?.Status is not (OcrStatus.Processing or OcrStatus.Completed))
+                        throw;
+
+                    await LoadScreenshotInfoAsync();
+                    if (!IsDisposed)
+                        lblStatusMessage.Text = currentJob.Status == OcrStatus.Completed
+                            ? "OCR completed in the background."
+                            : "OCR is already processing this screenshot.";
+                    return;
+                }
+            }
+
+            if (!alreadyCompleted)
+                await _repository.SetOcrStatusAsync(_screenshotId, OcrStatus.Processing);
+
             var result = await _ocrService.ExtractTextAsync(
-          screenshot.FilePath,
-          OcrLanguage.ArabicAndEnglish);
+                screenshot.FilePath, OcrLanguage.ArabicAndEnglish);
+
             if (!result.Succeeded)
-            {
-                await _repository.SetOcrStatusAsync(
-                    _screenshotId,
-                    OcrStatus.Failed);
+                throw new InvalidOperationException(result.ErrorMessage ?? "OCR failed.");
 
-                lblOcrStatus.Text = "Failed";
-                lblStatusMessage.Text =
-                    result.ErrorMessage ?? "OCR failed.";
+            // An empty text result is still a successful OCR operation.
+            await _repository.UpdateOcrTextAsync(
+                _screenshotId, result.Text ?? string.Empty, OcrStatus.Completed);
+            alreadyCompleted = true;
 
-                return;
-            }
-            if (string.IsNullOrWhiteSpace(result.Text))
-            {
-                await _repository.UpdateOcrTextAsync(
-                    _screenshotId,
-                    string.Empty,
-                    OcrStatus.Completed);
+            if (activeJobId.HasValue)
+                await jobs.MarkCompletedAsync(activeJobId.Value, DateTime.Now);
 
-                txtExtractedText.Clear();
-
-                lblEmptyState.Text = "No text was detected in this image.";
-                lblEmptyState.Visible = true;
-                lblEmptyState.BringToFront();
-
-                lblCharCount.Text = "0 characters";
-                lblOcrStatus.Text = "No text detected";
-                lblLanguage.Text = "-";
-                lblConfidence.Text = "-";
-                lblStatusMessage.Text = "OCR finished. No text detected.";
-
-                return;
-            }
-          
-                       await _repository.UpdateOcrTextAsync(
-                _screenshotId,
-                result.Text,
-                OcrStatus.Completed);
-
-                       lblOcrStatus.Text = "Completed";
-            txtExtractedText.Text = result.Text;
-            lblEmptyState.Visible = string.IsNullOrWhiteSpace(result.Text);
-
+            if (IsDisposed) return;
+            string text = result.Text ?? string.Empty;
+            txtExtractedText.Text = text;
+            lblEmptyState.Visible = string.IsNullOrWhiteSpace(text);
             if (lblEmptyState.Visible)
                 lblEmptyState.BringToFront();
 
-            lblCharCount.Text = $"{result.Text.Length} characters";
-            lblLanguage.Text = DetectTextLanguage(result.Text);
-            lblConfidence.Text = $"{result.Confidence:P0}";
-            lblStatusMessage.Text = "OCR completed and saved successfully.";
+            lblCharCount.Text = $"{text.Length} characters";
+            SetOcrStatusBadge(OcrStatus.Completed, text.Length == 0);
+            lblLanguage.Text = text.Length == 0 ? "-" : DetectTextLanguage(text);
+            lblConfidence.Text = text.Length == 0 ? "-" : $"{result.Confidence:P0}";
+            lblStatusMessage.Text = text.Length == 0
+                ? "OCR finished. No text detected."
+                : "OCR completed and saved successfully.";
         }
         catch (Exception ex)
         {
-            lblStatusMessage.Text = "OCR error: " + ex.Message;
+            // If OCR was previously successful, a failed manual re-run must
+            // not erase the existing Completed overall status.
+            if (activeJobId.HasValue)
+            {
+                try
+                {
+                    if (alreadyCompleted)
+                    {
+                        await jobs.MarkCompletedAsync(activeJobId.Value, DateTime.Now);
+                    }
+                    else
+                    {
+                        await _repository.SetOcrStatusAsync(_screenshotId, OcrStatus.Failed);
+                        await jobs.MarkFailedAsync(activeJobId.Value, DateTime.Now, ex.Message);
+                    }
+                }
+                catch (Exception stateError)
+                {
+                    lblStatusMessage.Text = "OCR error: " + ex.Message
+                        + " (Could not save processing status: " + stateError.Message + ")";
+                    return;
+                }
+            }
+
+            if (!IsDisposed)
+            {
+                SetOcrStatusBadge(alreadyCompleted ? OcrStatus.Completed : OcrStatus.Failed);
+                lblStatusMessage.Text = "OCR error: " + ex.Message;
+            }
         }
         finally
         {
-            prgLoading.Visible = false;
-            btnRerunOcr.Enabled = true;
+            if (!IsDisposed)
+            {
+                prgLoading.Visible = false;
+                btnRerunOcr.Enabled = true;
+                _ocrInProgress = false;
+            }
         }
     }
 
@@ -124,10 +205,69 @@ public partial class OcrReaderForm : Form
 
         _screenshotId = screenshotId;
         btnBack.Enabled = true;
-        Shown += async (_, _) => await LoadScreenshotInfoAsync();
+        Shown += async (_, _) => await OnReaderShownAsync();
     }
 
 
+
+    // Display any saved OCR result immediately. Only a new Pending image
+    // runs OCR automatically when the user opens OCR Reader.
+    // Failed images wait for an explicit Re-run click.
+    private async Task OnReaderShownAsync()
+    {
+        await LoadScreenshotInfoAsync();
+
+        if (_repository == null || IsDisposed || _screenshotId <= 0)
+            return;
+
+        try
+        {
+            var screenshot = await _repository.GetByIdAsync(_screenshotId);
+            if (IsDisposed || screenshot == null)
+                return;
+
+            if (screenshot.OcrStatus == OcrStatus.Pending)
+                await RunOcrAsync();
+        }
+        catch (Exception ex)
+        {
+            if (!IsDisposed)
+                lblStatusMessage.Text = "Unable to start OCR: " + ex.Message;
+        }
+    }
+
+    // Update the status label's text and colors together, without altering its font,
+    // position, size or padding. This also supports the application's dark theme.
+    private void SetOcrStatusBadge(OcrStatus status, bool noTextDetected = false)
+    {
+        if (IsDisposed) return;
+
+        bool dark = (lblOcrStatus.Parent?.BackColor ?? BackColor).GetBrightness() < 0.45f;
+        lblOcrStatus.Text = status == OcrStatus.Completed && noTextDetected
+            ? "No text detected"
+            : status.ToString();
+
+        switch (status)
+        {
+            case OcrStatus.Completed:
+                lblOcrStatus.BackColor = dark ? Color.FromArgb(20, 83, 65) : Color.FromArgb(220, 252, 231);
+                lblOcrStatus.ForeColor = dark ? Color.FromArgb(134, 239, 172) : Color.FromArgb(22, 101, 52);
+                break;
+            case OcrStatus.Processing:
+                lblOcrStatus.BackColor = dark ? Color.FromArgb(30, 58, 95) : Color.FromArgb(219, 234, 254);
+                lblOcrStatus.ForeColor = dark ? Color.FromArgb(147, 197, 253) : Color.FromArgb(30, 64, 175);
+                break;
+            case OcrStatus.Failed:
+                lblOcrStatus.BackColor = dark ? Color.FromArgb(90, 35, 40) : Color.FromArgb(254, 226, 226);
+                lblOcrStatus.ForeColor = dark ? Color.FromArgb(252, 165, 165) : Color.FromArgb(153, 27, 27);
+                break;
+            default:
+                lblOcrStatus.BackColor = dark ? Color.FromArgb(75, 57, 29) : Color.FromArgb(252, 247, 226);
+                lblOcrStatus.ForeColor = dark ? Color.FromArgb(253, 230, 138) : Color.FromArgb(146, 64, 14);
+                break;
+        }
+        lblOcrStatus.Invalidate();
+    }
 
     //هذه الدالة تقوم بالكشف عن اللغة المستخدمة في النص المستخرج من الصورة
     private static string DetectTextLanguage(string? text)
@@ -195,11 +335,10 @@ public partial class OcrReaderForm : Form
             }
 
             lblFileName.Text = screenshot.FileName;
-            lblOcrStatus.Text =
-       screenshot.OcrStatus == OcrStatus.Completed &&
-       string.IsNullOrWhiteSpace(screenshot.OcrText)
-           ? "No text detected"
-           : screenshot.OcrStatus.ToString();
+            SetOcrStatusBadge(
+                screenshot.OcrStatus,
+                screenshot.OcrStatus == OcrStatus.Completed &&
+                string.IsNullOrWhiteSpace(screenshot.OcrText));
 
             string ocrText = screenshot.OcrText ?? string.Empty;
 

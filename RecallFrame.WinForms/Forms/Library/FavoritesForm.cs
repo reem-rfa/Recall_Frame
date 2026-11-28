@@ -1,80 +1,137 @@
-﻿using System.Globalization;
+﻿
+using System.Globalization;
 using RecallFrame.Core.Interfaces;
 using RecallFrame.Core.Models;
+using RecallFrame.WinForms.Navigation;
 
 namespace RecallFrame.WinForms.Forms.Library;
 
-// شاشة المفضلة: تعرض الصور اللي عليها نجمة، الأحدث أولًا
+// Displays favorite screenshots, newest first.
 public partial class FavoritesForm : Form
 {
     private readonly IScreenshotRepository _screenshots;
     private readonly INavigationService? _navigation;
+    private readonly LibraryFolderScope? _folderScope;
 
-    public FavoritesForm(IScreenshotRepository screenshots, INavigationService? navigation = null)
+    // Prevent overlapping loads that create duplicate cards.
+    private readonly SemaphoreSlim _loadGate = new(1, 1);
+
+    public FavoritesForm(
+        IScreenshotRepository screenshots,
+        INavigationService? navigation = null,
+        LibraryFolderScope? folderScope = null)
     {
         InitializeComponent();
+
         _screenshots = screenshots;
         _navigation = navigation;
+        _folderScope = folderScope;
 
-        // منطقة البطاقات تتمدد مع حجم الصفحة (مثل Home)
-        flpFavorites.Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
+        flpFavorites.Anchor =
+            AnchorStyles.Top |
+            AnchorStyles.Bottom |
+            AnchorStyles.Left |
+            AnchorStyles.Right;
 
-        // نعيد توزيع البطاقات كل ما يتغير العرض
         flpFavorites.Resize += (_, _) => ResizeCards();
 
-        // تحديث القائمة كل ما ترجعين للصفحة
+        // Refresh favorites when returning from another page.
         Activated += async (_, _) => await LoadFavoritesAsync();
     }
 
-    // عند فتح الشاشة نحمّل المفضلة
     private async void FavoritesForm_Load(object? sender, EventArgs e)
     {
         await LoadFavoritesAsync();
     }
 
-    // 1) تحميل الصور المفضلة وعرضها كبطاقات
+    // Load favorites safely, one operation at a time.
     private async Task LoadFavoritesAsync()
     {
+        if (IsDisposed || Disposing)
+            return;
+
+        await _loadGate.WaitAsync();
+
         try
         {
-            ClearCards();
+            if (IsDisposed || Disposing)
+                return;
 
-            // مؤقتًا: نجيب أحدث الصور ونفلتر المفضلة
-            // (إذا أضافت الليدر GetFavoritesAsync نستبدل هالسطرين بسطر واحد)
-            var recent = await _screenshots.GetRecentAsync(1000);
-            var favorites = recent.Where(s => s.IsFavorite).ToList();
+            var selection = _folderScope is null ? default : await _folderScope.GetSelectionAsync();
+            var favorites = await _screenshots.GetLibraryImagesAsync(selection.SourceId, favoritesOnly: true);
 
-            lblCount.Text = favorites.Count == 1 ? "1 favorite" : favorites.Count + " favorites";
-            lblEmpty.Visible = favorites.Count == 0;
+            if (IsDisposed || Disposing)
+                return;
 
-            foreach (var item in favorites)
-                flpFavorites.Controls.Add(CreateCard(item));
+            flpFavorites.SuspendLayout();
+
+            try
+            {
+                // Remove old cards before drawing the new list.
+                ClearCards();
+
+                lblCount.Text = favorites.Count == 1
+                    ? "1 favorite"
+                    : $"{favorites.Count} favorites";
+
+                lblEmpty.Visible = favorites.Count == 0;
+
+                foreach (var item in favorites)
+                {
+                    flpFavorites.Controls.Add(CreateCard(item));
+                }
+            }
+            finally
+            {
+                flpFavorites.ResumeLayout();
+            }
 
             ResizeCards();
         }
         catch (Exception ex)
         {
-            MessageBox.Show("تعذر تحميل المفضلة: " + ex.Message, "Favorites",
-                MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            if (!IsDisposed && !Disposing)
+            {
+                MessageBox.Show(
+                    this,
+                    "Could not load favorites: " + ex.Message,
+                    "Favorites",
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Warning);
+            }
+        }
+        finally
+        {
+            _loadGate.Release();
         }
     }
 
-    // 2) إزالة صورة من المفضلة (الصورة نفسها تبقى في المكتبة)
+    // Remove favorite status without deleting the screenshot.
     private async Task RemoveFromFavoritesAsync(ScreenshotItem item)
     {
         try
         {
-            await _screenshots.SetFavoriteAsync(item.ScreenshotId, false);
+            await _screenshots.SetFavoriteAsync(
+                item.ScreenshotId,
+                false);
+
             await LoadFavoritesAsync();
         }
         catch (Exception ex)
         {
-            MessageBox.Show("تعذر إزالة الصورة من المفضلة: " + ex.Message, "Favorites",
-                MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            if (!IsDisposed && !Disposing)
+            {
+                MessageBox.Show(
+                    this,
+                    "Could not remove the screenshot from favorites: " + ex.Message,
+                    "Favorites",
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Warning);
+            }
         }
     }
 
-    // إنشاء بطاقة: صورة + نجمة + عنوان + تاريخ
+    // Create screenshot card.
     private Panel CreateCard(ScreenshotItem item)
     {
         int W(int value) => LogicalToDeviceUnits(value);
@@ -95,10 +152,12 @@ public partial class FavoritesForm : Form
             BorderStyle = BorderStyle.FixedSingle,
             BackColor = Color.FromArgb(245, 247, 249),
             Image = LoadThumbnail(item.FilePath),
-            Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right
+            Anchor =
+                AnchorStyles.Top |
+                AnchorStyles.Left |
+                AnchorStyles.Right
         };
 
-        // زر النجمة: الضغط عليه يشيل الصورة من المفضلة
         var btnStar = new Button
         {
             Text = "\uE735",
@@ -111,18 +170,29 @@ public partial class FavoritesForm : Form
             Cursor = Cursors.Hand,
             Anchor = AnchorStyles.Top | AnchorStyles.Right
         };
-        btnStar.FlatAppearance.BorderColor = Color.FromArgb(229, 231, 235);
-        btnStar.Click += async (_, _) => await RemoveFromFavoritesAsync(item);
+
+        btnStar.FlatAppearance.BorderColor =
+            Color.FromArgb(229, 231, 235);
+
+        btnStar.Click += async (_, _) =>
+            await RemoveFromFavoritesAsync(item);
+
         picture.Controls.Add(btnStar);
 
         var lblName = new Label
         {
             Text = item.Title,
-            Font = new Font("Segoe UI", 10.5F, FontStyle.Bold),
+            Font = new Font(
+                "Segoe UI",
+                10.5F,
+                FontStyle.Bold),
             AutoEllipsis = true,
             Location = new Point(0, W(180)),
             Size = new Size(W(296), W(24)),
-            Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right
+            Anchor =
+                AnchorStyles.Top |
+                AnchorStyles.Left |
+                AnchorStyles.Right
         };
 
         var lblDate = new Label
@@ -137,8 +207,10 @@ public partial class FavoritesForm : Form
         card.Controls.Add(lblName);
         card.Controls.Add(picture);
 
-        // الضغط على البطاقة يفتح تفاصيل الصورة
-        EventHandler open = (_, _) => _navigation?.OpenScreenshotDetails(item.ScreenshotId);
+        // Open screenshot details when clicking the card.
+        EventHandler open = (_, _) =>
+            _navigation?.OpenScreenshotDetails(item.ScreenshotId);
+
         card.Click += open;
         picture.Click += open;
         lblName.Click += open;
@@ -147,23 +219,42 @@ public partial class FavoritesForm : Form
         return card;
     }
 
-    // توزيع البطاقات على عرض الصفحة بالتساوي (مثل Home)
+    // Responsive card layout.
     private void ResizeCards()
     {
-        int gap = LogicalToDeviceUnits(12);
-        int available = flpFavorites.ClientSize.Width - SystemInformation.VerticalScrollBarWidth;
+        if (IsDisposed || Disposing)
+            return;
 
-        // كم بطاقة تدخل في السطر (كل بطاقة 300 على الأقل)
-        int columns = Math.Max(1, available / LogicalToDeviceUnits(300));
-        int width = available / columns - gap;
+        int gap = LogicalToDeviceUnits(12);
+
+        int available = Math.Max(
+            1,
+            flpFavorites.ClientSize.Width -
+            SystemInformation.VerticalScrollBarWidth);
+
+        int columns = Math.Max(
+            1,
+            available / LogicalToDeviceUnits(300));
+
+        int width = Math.Max(
+            LogicalToDeviceUnits(150),
+            available / columns - gap);
 
         flpFavorites.SuspendLayout();
-        foreach (Control card in flpFavorites.Controls)
-            card.Width = width;
-        flpFavorites.ResumeLayout();
+
+        try
+        {
+            foreach (Control card in flpFavorites.Controls)
+            {
+                card.Width = width;
+            }
+        }
+        finally
+        {
+            flpFavorites.ResumeLayout();
+        }
     }
 
-    // التاريخ مثل Figma: Today, 10:42 AM / Yesterday, 4:31 PM / May 18, 11:22 AM
     private static string FormatDate(DateTime date)
     {
         var culture = CultureInfo.GetCultureInfo("en-US");
@@ -171,24 +262,32 @@ public partial class FavoritesForm : Form
 
         if (date.Date == DateTime.Today)
             return "Today, " + time;
+
         if (date.Date == DateTime.Today.AddDays(-1))
             return "Yesterday, " + time;
+
         return date.ToString("MMM d", culture) + ", " + time;
     }
 
-    // مسح البطاقات القديمة وتحرير الصور (عشان ما تنقفل ملفات الصور)
+    // Dispose old cards and thumbnails safely.
     private void ClearCards()
     {
-        foreach (Control card in flpFavorites.Controls.Cast<Control>().ToList())
+        foreach (Control card in
+            flpFavorites.Controls.Cast<Control>().ToList())
         {
             foreach (var picture in card.Controls.OfType<PictureBox>())
-                picture.Image?.Dispose();
+            {
+                var image = picture.Image;
+                picture.Image = null;
+                image?.Dispose();
+            }
+
+            flpFavorites.Controls.Remove(card);
             card.Dispose();
         }
-        flpFavorites.Controls.Clear();
     }
 
-    // تحميل صورة مصغرة بدون قفل الملف (ترجع null إذا الملف مفقود)
+    // Load thumbnail without locking the original file.
     private static Image? LoadThumbnail(string path)
     {
         if (!File.Exists(path))
@@ -196,8 +295,14 @@ public partial class FavoritesForm : Form
 
         try
         {
-            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+            using var stream = new FileStream(
+                path,
+                FileMode.Open,
+                FileAccess.Read,
+                FileShare.ReadWrite);
+
             using var image = Image.FromStream(stream);
+
             return new Bitmap(image);
         }
         catch

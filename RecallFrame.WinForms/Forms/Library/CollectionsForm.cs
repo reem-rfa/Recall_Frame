@@ -1,5 +1,7 @@
 ﻿using RecallFrame.Core.Interfaces;
 using RecallFrame.Core.Models;
+using RecallFrame.WinForms.Navigation;
+using RecallFrame.WinForms.Controls;
 
 namespace RecallFrame.WinForms.Forms.Library;
 
@@ -8,12 +10,35 @@ public partial class CollectionsForm : Form
 {
     private readonly ICollectionRepository _collections;
     private readonly IScreenshotRepository _screenshots;
+    private readonly Action<int, Form, Action> _openDetailsFromCollection;
+    private readonly LibraryFolderScope? _folderScope;
+    private readonly SemaphoreSlim _loadGate = new(1);
+    private bool _hasLoadedCollections;
 
-    public CollectionsForm(ICollectionRepository collections, IScreenshotRepository screenshots)
+    // Restore the same gallery window (including its resized dimensions)
+    // when Screenshot Details navigates back to the collection.
+    private sealed record GalleryReturnState(
+        Rectangle NormalBounds,
+        Size NormalClientSize,
+        FormWindowState WindowState,
+        int ScrollOffset);
+
+    public CollectionsForm(
+        ICollectionRepository collections,
+        IScreenshotRepository screenshots,
+        Action<int, Form, Action> openDetailsFromCollection,
+        LibraryFolderScope? folderScope = null)
     {
         InitializeComponent();
         _collections = collections;
         _screenshots = screenshots;
+        _openDetailsFromCollection = openDetailsFromCollection;
+        _folderScope = folderScope;
+        Activated += async (_, _) =>
+        {
+            if (_hasLoadedCollections)
+                await LoadCollectionsAsync();
+        };
 
         // الشاشة تتمدد مع حجم الصفحة (مثل Home)
         flpCollections.Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
@@ -34,22 +59,35 @@ public partial class CollectionsForm : Form
     private async void CollectionsForm_Load(object? sender, EventArgs e)
     {
         await LoadCollectionsAsync();
+        _hasLoadedCollections = true;
     }
 
     // 1) تحميل كل المجموعات وعرضها كبطاقات
     private async Task LoadCollectionsAsync()
     {
+        if (IsDisposed || Disposing)
+            return;
+
+        await _loadGate.WaitAsync();
         try
         {
-            ClearCards();
+            if (IsDisposed || Disposing)
+                return;
+            var selection = await GetFolderSelectionAsync();
             var list = await _collections.GetAllAsync();
+            if (IsDisposed || Disposing)
+                return;
+            ClearCards();
 
             // حالة فارغة
             lblEmpty.Visible = list.Count == 0;
 
             foreach (var collection in list)
             {
-                var items = await _collections.GetScreenshotsAsync(collection.CollectionId);
+                var items = (await _collections.GetScreenshotsAsync(collection.CollectionId))
+                    .Where(selection.Includes).ToList();
+                if (IsDisposed || Disposing)
+                    return;
                 flpCollections.Controls.Add(CreateCard(collection, items));
             }
 
@@ -57,9 +95,17 @@ public partial class CollectionsForm : Form
         }
         catch (Exception ex)
         {
-            ShowError("تعذر تحميل المجموعات: " + ex.Message);
+            if (!IsDisposed && !Disposing)
+                ShowError("Could not load collections: " + ex.Message);
+        }
+        finally
+        {
+            _loadGate.Release();
         }
     }
+
+    private Task<LibraryFolderSelection> GetFolderSelectionAsync() =>
+        _folderScope?.GetSelectionAsync() ?? Task.FromResult(default(LibraryFolderSelection));
 
     // 2) زر إنشاء مجموعة جديدة
     private async void btnNew_Click(object? sender, EventArgs e)
@@ -79,7 +125,7 @@ public partial class CollectionsForm : Form
         }
         catch (Exception ex)
         {
-            ShowError("حدث خطأ: " + ex.Message);
+            ShowError("Something went wrong: " + ex.Message);
         }
     }
 
@@ -101,7 +147,7 @@ public partial class CollectionsForm : Form
         }
         catch (Exception ex)
         {
-            ShowError("حدث خطأ: " + ex.Message);
+            ShowError("Something went wrong: " + ex.Message);
         }
     }
 
@@ -122,52 +168,120 @@ public partial class CollectionsForm : Form
         }
         catch (Exception ex)
         {
-            ShowError("تعذر حذف المجموعة: " + ex.Message);
+            ShowError("Could not delete the collection: " + ex.Message);
         }
     }
 
-    // 5) نافذة صور المجموعة: عرض الصور + إضافة + إزالة
-    private void OpenContents(Collection collection)
+    // 5) نافذة صور المجموعة: صور مصغرة + إضافة + إزالة + رجوع
+    private void OpenContents(Collection collection, GalleryReturnState? restore = null)
     {
         using var dialog = new Form();
+        int W(int value) => LogicalToDeviceUnits(value);
+        Rectangle workArea = Screen.FromControl(this).WorkingArea;
+        var defaultClientSize = new Size(
+            Math.Min(W(820), workArea.Width - W(36)),
+            Math.Min(W(510), workArea.Height - W(56)));
         dialog.SuspendLayout();
-        dialog.AutoScaleDimensions = new SizeF(7F, 15F);
-        dialog.AutoScaleMode = AutoScaleMode.Font;
+        dialog.AutoScaleMode = AutoScaleMode.None;
         dialog.Font = new Font("Segoe UI", 9F);
         dialog.BackColor = Color.White;
         dialog.Text = collection.Name;
-        dialog.FormBorderStyle = FormBorderStyle.FixedDialog;
-        dialog.StartPosition = FormStartPosition.CenterParent;
+        dialog.FormBorderStyle = FormBorderStyle.Sizable;
+        dialog.SizeGripStyle = SizeGripStyle.Show;
+        dialog.MinimumSize = new Size(
+            Math.Min(W(420), workArea.Width - W(20)),
+            Math.Min(W(310), workArea.Height - W(20)));
+        dialog.StartPosition = restore is null
+            ? FormStartPosition.CenterParent
+            : FormStartPosition.Manual;
         dialog.MinimizeBox = false;
-        dialog.MaximizeBox = false;
-        dialog.ClientSize = new Size(420, 420);
+        dialog.MaximizeBox = true;
+        dialog.ClientSize = defaultClientSize;
+
+        var layout = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            Padding = new Padding(W(18)),
+            ColumnCount = 1,
+            RowCount = 4
+        };
+        layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
+        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+
+        // Double-click closes the modal gallery before opening an MDI page.
+        // Keeping a modal dialog open would block Screenshot Details.
+        int? requestedDetailsId = null;
+        GalleryReturnState? returnState = null;
 
         var title = new Label
         {
             Text = collection.Name,
             Font = new Font("Segoe UI", 13F, FontStyle.Bold),
             AutoEllipsis = true,
-            Location = new Point(16, 14),
-            Size = new Size(388, 30)
+            Dock = DockStyle.Fill,
+            Height = W(32),
+            Margin = new Padding(0, 0, 0, W(4)),
+            TextAlign = ContentAlignment.MiddleLeft
         };
 
-        var list = new ListBox
+        var hint = new Label
         {
-            Location = new Point(16, 52),
-            Size = new Size(388, 300),
-            BorderStyle = BorderStyle.FixedSingle,
-            FormattingEnabled = true
+            Text = "Click to select for removal. Double-click to open Screenshot Details.",
+            ForeColor = Color.FromArgb(107, 114, 128),
+            AutoSize = true,
+            Dock = DockStyle.Fill,
+            Margin = new Padding(0, 0, 0, W(10))
         };
-        list.Format += (_, e) => { if (e.ListItem is ScreenshotItem s) e.Value = s.Title; };
+        void FitHint() => hint.MaximumSize = new Size(
+            Math.Max(1, dialog.ClientSize.Width - layout.Padding.Horizontal), 0);
+        dialog.ClientSizeChanged += (_, _) => FitHint();
+        FitHint();
+
+        // منطقة الصور المصغرة
+        var grid = new FlowLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            AutoScroll = true,
+            BorderStyle = BorderStyle.FixedSingle,
+            BackColor = Color.FromArgb(245, 247, 249),
+            WrapContents = true,
+            FlowDirection = FlowDirection.LeftToRight,
+            Margin = Padding.Empty
+        };
+
+        var lblEmptyGrid = new Label
+        {
+            Text = "No screenshots in this collection yet.",
+            ForeColor = Color.FromArgb(107, 114, 128),
+            AutoSize = true,
+            Margin = new Padding(W(12)),
+            Visible = false
+        };
+
+        var footer = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            AutoSize = true,
+            ColumnCount = 4,
+            RowCount = 1,
+            Margin = new Padding(0, W(12), 0, 0)
+        };
+        footer.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        footer.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        footer.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+        footer.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        footer.RowStyles.Add(new RowStyle(SizeType.AutoSize));
 
         var btnAdd = new Button
         {
-            Text = "Add screenshot",
+            Text = "+  Add screenshot",
             BackColor = Color.FromArgb(68, 111, 183),
             ForeColor = Color.White,
             FlatStyle = FlatStyle.Flat,
-            Location = new Point(16, 368),
-            Size = new Size(130, 34)
+            Margin = new Padding(0, 0, W(8), 0)
         };
         btnAdd.FlatAppearance.BorderSize = 0;
 
@@ -175,30 +289,267 @@ public partial class CollectionsForm : Form
         {
             Text = "Remove",
             FlatStyle = FlatStyle.Flat,
-            Location = new Point(154, 368),
-            Size = new Size(110, 34)
+            Margin = Padding.Empty
         };
 
-        var btnClose = new Button
+        var btnBack = new Button
         {
-            Text = "Close",
+            Name = "btnBack",
+            AccessibleName = "Back to Collections",
             DialogResult = DialogResult.Cancel,
             FlatStyle = FlatStyle.Flat,
-            Location = new Point(294, 368),
-            Size = new Size(110, 34)
+            Margin = new Padding(W(8), 0, 0, 0)
         };
 
-        dialog.Controls.AddRange(new Control[] { title, list, btnAdd, btnRemove, btnClose });
-        dialog.CancelButton = btnClose;
+        foreach (Button action in new[] { btnAdd, btnRemove, btnBack })
+        {
+            action.AutoSize = true;
+            action.AutoSizeMode = AutoSizeMode.GrowAndShrink;
+            action.Dock = DockStyle.Fill;
+            action.MinimumSize = new Size(W(82), W(36));
+            action.Padding = new Padding(W(12), W(4), W(12), W(4));
+        }
+        btnBack.MinimumSize = new Size(W(36), W(36));
+        btnBack.Padding = Padding.Empty;
+        footer.Controls.Add(btnAdd, 0, 0);
+        footer.Controls.Add(btnRemove, 1, 0);
+        footer.Controls.Add(btnBack, 3, 0);
+        layout.Controls.Add(title, 0, 0);
+        layout.Controls.Add(hint, 0, 1);
+        layout.Controls.Add(grid, 0, 2);
+        layout.Controls.Add(footer, 0, 3);
+        dialog.Controls.Add(layout);
+        dialog.CancelButton = btnBack;
         dialog.ResumeLayout(false);
+
+        // الصورة المختارة حاليًا
+        ScreenshotItem? selected = null;
+        Panel? selectedCard = null;
+
+        // Make cards fill the row precisely. Change the number of columns
+        // as the window gets narrower/wider, while keeping all images in Zoom.
+        bool layingOutCards = false;
+        void LayoutThumbnails()
+        {
+            if (layingOutCards || grid.IsDisposed)
+                return;
+
+            var cards = grid.Controls.OfType<Panel>().ToList();
+            if (cards.Count == 0)
+                return;
+
+            layingOutCards = true;
+            try
+            {
+                int margin = W(6);
+                (int Width, int PhotoHeight, int Height, int Columns) MeasureCards(int width)
+                {
+                    int columns = Math.Min(cards.Count, Math.Max(1, width / W(230)));
+                    int cardWidth = Math.Clamp(width / columns - 2 * margin, W(16), W(430));
+                    int photoHeight = Math.Clamp((int)(cardWidth * 0.58), W(80), W(235));
+                    int cardHeight = photoHeight + grid.Font.Height + W(22);
+                    return (cardWidth, photoHeight, cardHeight, columns);
+                }
+
+                // Compute the columns from the unscrolled width, then reserve the
+                // vertical scrollbar once if the cards won't all fit vertically.
+                int contentWidth = Math.Max(1, grid.Width - W(4));
+                var metrics = MeasureCards(contentWidth);
+                int rows = (cards.Count + metrics.Columns - 1) / metrics.Columns;
+                if (grid.VerticalScroll.Visible || rows * (metrics.Height + 2 * margin) > grid.Height - W(2))
+                    metrics = MeasureCards(contentWidth - Math.Max(
+                        SystemInformation.VerticalScrollBarWidth, grid.Width - grid.ClientSize.Width));
+
+                grid.SuspendLayout();
+                foreach (Panel card in cards)
+                {
+                    card.Size = new Size(metrics.Width, metrics.Height);
+                    if (card.Controls.OfType<PictureBox>().FirstOrDefault() is PictureBox picture)
+                        picture.SetBounds(W(4), W(4), metrics.Width - W(8), metrics.PhotoHeight);
+                    if (card.Controls.OfType<Label>().FirstOrDefault() is Label name)
+                        name.SetBounds(W(4), metrics.PhotoHeight + W(10),
+                            metrics.Width - W(8), name.Font.Height + W(6));
+                }
+            }
+            finally
+            {
+                grid.ResumeLayout(true);
+                grid.PerformLayout();
+                layingOutCards = false;
+            }
+        }
+
+        bool layoutQueued = false;
+        grid.ClientSizeChanged += (_, _) =>
+        {
+            if (layoutQueued || !grid.IsHandleCreated || grid.Disposing)
+                return;
+            layoutQueued = true;
+            // Scrollbar changes can occur during the parent layout pass.
+            grid.BeginInvoke((Action)(() =>
+            {
+                layoutQueued = false;
+                if (!grid.IsDisposed && !grid.Disposing)
+                    LayoutThumbnails();
+            }));
+        };
+
+        if (restore is not null)
+        {
+            // Restore the previous client size once the window frame exists.
+            dialog.Shown += (_, _) =>
+            {
+                dialog.SuspendLayout();
+                try
+                {
+                    if (restore.WindowState == FormWindowState.Maximized)
+                    {
+                        dialog.Bounds = restore.NormalBounds;
+                        dialog.WindowState = FormWindowState.Maximized;
+                    }
+                    else
+                    {
+                        Rectangle screen = Screen.FromRectangle(restore.NormalBounds).WorkingArea;
+                        int chromeWidth = Math.Max(0, dialog.Width - dialog.ClientSize.Width);
+                        int chromeHeight = Math.Max(0, dialog.Height - dialog.ClientSize.Height);
+                        dialog.ClientSize = new Size(
+                            Math.Min(restore.NormalClientSize.Width,
+                                Math.Max(1, screen.Width - chromeWidth)),
+                            Math.Min(restore.NormalClientSize.Height,
+                                Math.Max(1, screen.Height - chromeHeight)));
+
+                        dialog.Location = new Point(
+                            Math.Clamp(restore.NormalBounds.X,
+                                screen.Left, Math.Max(screen.Left, screen.Right - dialog.Width)),
+                            Math.Clamp(restore.NormalBounds.Y,
+                                screen.Top, Math.Max(screen.Top, screen.Bottom - dialog.Height)));
+                    }
+                }
+                finally
+                {
+                    dialog.ResumeLayout(true);
+                }
+                LayoutThumbnails();
+            };
+        }
+
+        // مسح الصور المصغرة وتحرير ملفاتها
+        void ClearGrid()
+        {
+            foreach (Control control in grid.Controls.Cast<Control>().ToList())
+            {
+                if (control == lblEmptyGrid)
+                    continue;
+                foreach (var picture in control.Controls.OfType<PictureBox>())
+                    picture.Image?.Dispose();
+                control.Dispose();
+            }
+            grid.Controls.Clear();
+            selected = null;
+            selectedCard = null;
+        }
+
+        // New cards are sized by LayoutThumbnails, after the gallery loads.
+        Panel CreateThumb(ScreenshotItem item)
+        {
+            int margin = W(6);
+            int cardWidth = W(220);
+            int photoHeight = W(120);
+
+            var card = new Panel
+            {
+                Size = new Size(cardWidth, photoHeight + W(36)),
+                Margin = new Padding(margin),
+                Padding = new Padding(W(4)),
+                BackColor = Color.White,
+                Cursor = Cursors.Hand
+            };
+
+            var picture = new PictureBox
+            {
+                Location = new Point(W(4), W(4)),
+                Size = new Size(cardWidth - W(8), photoHeight),
+                SizeMode = PictureBoxSizeMode.Zoom,
+                BackColor = Color.FromArgb(245, 247, 249),
+                Image = LoadThumbnail(item.FilePath)
+            };
+
+            var lblName = new Label
+            {
+                Text = item.Title,
+                AutoEllipsis = true,
+                Location = new Point(W(4), photoHeight + W(10)),
+                Size = new Size(cardWidth - W(8), W(24))
+            };
+
+            card.Controls.Add(lblName);
+            card.Controls.Add(picture);
+
+            // ضغطة وحدة: تحديد الصورة (لونها يتغير)
+            EventHandler select = (_, _) =>
+            {
+                bool dark = grid.BackColor.GetBrightness() < .4f;
+                if (selectedCard != null)
+                    selectedCard.BackColor = dark ? RecallPalette.NightSurface : RecallPalette.Surface;
+                card.BackColor = dark ? RecallPalette.NightSelection : RecallPalette.Selection;
+                selectedCard = card;
+                selected = item;
+            };
+
+            // Double-click: navigate to the real Screenshot Details page.
+            // Do not keep the collection modal open over the MDI workspace.
+            EventHandler view = (_, _) =>
+            {
+                requestedDetailsId = item.ScreenshotId;
+                returnState = new GalleryReturnState(
+                    dialog.WindowState == FormWindowState.Normal
+                        ? dialog.Bounds
+                        : dialog.RestoreBounds,
+                    dialog.WindowState == FormWindowState.Normal
+                        ? dialog.ClientSize
+                        : defaultClientSize,
+                    dialog.WindowState,
+                    Math.Max(0, -grid.AutoScrollPosition.Y));
+                dialog.DialogResult = DialogResult.OK;
+                dialog.Close();
+            };
+
+            foreach (Control control in new Control[] { card, picture, lblName })
+            {
+                control.Click += select;
+                control.DoubleClick += view;
+            }
+
+            return card;
+        }
 
         // إعادة تحميل صور المجموعة داخل النافذة
         async Task ReloadAsync()
         {
-            list.Items.Clear();
-            var items = await _collections.GetScreenshotsAsync(collection.CollectionId);
-            foreach (var item in items)
-                list.Items.Add(item);
+            ClearGrid();
+            var selection = await GetFolderSelectionAsync();
+            var items = (await _collections.GetScreenshotsAsync(collection.CollectionId))
+                .Where(selection.Includes).ToList();
+            if (dialog.IsDisposed || dialog.Disposing)
+                return;
+
+            title.Text = $"{collection.Name}  ({items.Count})";
+            grid.Controls.Add(lblEmptyGrid);
+            lblEmptyGrid.Visible = items.Count == 0;
+
+            grid.SuspendLayout();
+            try
+            {
+                foreach (var item in items)
+                    grid.Controls.Add(CreateThumb(item));
+            }
+            finally
+            {
+                grid.ResumeLayout(true);
+            }
+            LayoutThumbnails();
+            if (restore is not null && restore.ScrollOffset > 0)
+                grid.AutoScrollPosition = new Point(0, restore.ScrollOffset);
         }
 
         // إضافة صورة: نعرض الصور اللي مو موجودة في المجموعة
@@ -206,13 +557,14 @@ public partial class CollectionsForm : Form
         {
             try
             {
-                var all = await _screenshots.GetRecentAsync(500);
+                var selection = await GetFolderSelectionAsync();
+                var all = await _screenshots.GetLibraryImagesAsync(selection.SourceId);
                 var existing = await _collections.GetScreenshotsAsync(collection.CollectionId);
                 var candidates = all.Where(s => !existing.Any(x => x.ScreenshotId == s.ScreenshotId)).ToList();
 
                 if (candidates.Count == 0)
                 {
-                    ShowInfo("لا توجد صور متاحة للإضافة.");
+                    ShowInfo("There are no screenshots available to add.");
                     return;
                 }
 
@@ -225,27 +577,27 @@ public partial class CollectionsForm : Form
             }
             catch (Exception ex)
             {
-                ShowError("تعذر إضافة الصورة: " + ex.Message);
+                ShowError("Could not add the screenshot: " + ex.Message);
             }
         };
 
         // إزالة الصورة المحددة (الصورة تبقى في المكتبة)
         btnRemove.Click += async (_, _) =>
         {
-            if (list.SelectedItem is not ScreenshotItem item)
+            if (selected == null)
             {
-                ShowInfo("اختاري صورة من القائمة أولًا.");
+                ShowInfo("Please select a screenshot first.");
                 return;
             }
 
             try
             {
-                await _collections.RemoveScreenshotAsync(collection.CollectionId, item.ScreenshotId);
+                await _collections.RemoveScreenshotAsync(collection.CollectionId, selected.ScreenshotId);
                 await ReloadAsync();
             }
             catch (Exception ex)
             {
-                ShowError("تعذر إزالة الصورة: " + ex.Message);
+                ShowError("Could not remove the screenshot: " + ex.Message);
             }
         };
 
@@ -257,11 +609,54 @@ public partial class CollectionsForm : Form
             }
             catch (Exception ex)
             {
-                ShowError("تعذر تحميل صور المجموعة: " + ex.Message);
+                ShowError("Could not load the collection's screenshots: " + ex.Message);
             }
         };
 
+        // عند الإغلاق نحرر ملفات الصور
+        dialog.FormClosed += (_, _) => ClearGrid();
+
         dialog.ShowDialog(this);
+
+        // After ShowDialog exits, the gallery is no longer modal: the normal
+        // navigation service can activate Screenshot Details safely.
+        if (requestedDetailsId is int screenshotId && returnState is not null)
+        {
+            GalleryReturnState previousWindow = returnState;
+            _openDetailsFromCollection(
+                screenshotId,
+                this,
+                () => OpenContents(collection, previousWindow));
+        }
+    }
+
+    // نافذة تعرض الصورة بحجم كبير
+    private void ShowPreview(ScreenshotItem item)
+    {
+        using var preview = new Form();
+        preview.Text = item.Title;
+        preview.StartPosition = FormStartPosition.CenterParent;
+        preview.MinimizeBox = false;
+        preview.ShowInTaskbar = false;
+        preview.BackColor = Color.FromArgb(30, 30, 30);
+        preview.ClientSize = new Size(LogicalToDeviceUnits(900), LogicalToDeviceUnits(600));
+
+        var picture = new PictureBox
+        {
+            Dock = DockStyle.Fill,
+            SizeMode = PictureBoxSizeMode.Zoom,
+            Image = LoadThumbnail(item.FilePath)
+        };
+        preview.Controls.Add(picture);
+
+        if (picture.Image == null)
+        {
+            ShowInfo("The screenshot file could not be found.");
+            return;
+        }
+
+        preview.ShowDialog(this);
+        picture.Image?.Dispose();
     }
 
     // إنشاء بطاقة مجموعة مثل Figma: كولاج صور + اسم وعدد فوق الصورة + زر (...)
@@ -374,8 +769,10 @@ public partial class CollectionsForm : Form
         int gap = LogicalToDeviceUnits(12);
         int available = flpCollections.ClientSize.Width - SystemInformation.VerticalScrollBarWidth;
 
-        // كم بطاقة تدخل في السطر (كل بطاقة 300 على الأقل)
-        int columns = Math.Max(1, available / LogicalToDeviceUnits(300));
+        // 3 بطاقات في السطر مثل Home، وأقل إذا الصفحة ضيقة
+        int columns = available >= LogicalToDeviceUnits(780) ? 3
+                    : available >= LogicalToDeviceUnits(520) ? 2
+                    : 1;
         int width = available / columns - gap;
 
         flpCollections.SuspendLayout();

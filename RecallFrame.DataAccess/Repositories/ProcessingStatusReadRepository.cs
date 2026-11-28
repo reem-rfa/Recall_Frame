@@ -11,63 +11,78 @@ namespace RecallFrame.DataAccess.Repositories;
 public sealed class ProcessingStatusReadRepository
 {
     public async Task<ProcessingStatusSnapshot> GetSnapshotAsync(
-        int pageSize = 200, CancellationToken cancellationToken = default)
+        int? pageSize = null, CancellationToken cancellationToken = default,
+        string? folderPath = null, bool includeSubfolders = true)
     {
         if (pageSize is < 1 or > 500)
             throw new ArgumentOutOfRangeException(nameof(pageSize));
 
-        const string sql = @"
-SELECT
-    COUNT(CASE WHEN Status = N'Pending' THEN 1 END) AS PendingCount,
-    COUNT(CASE WHEN Status = N'Processing' THEN 1 END) AS ProcessingCount,
-    COUNT(CASE WHEN Status = N'Completed' THEN 1 END) AS CompletedCount,
-    COUNT(CASE WHEN Status = N'Failed' THEN 1 END) AS FailedCount
-FROM dbo.ProcessingJobs;
+        // An optional folder filter applies identically to counts and rows.
+        // The delimiter on @FolderPrefix prevents matching sibling folders
+        // such as "flags-other" when the selected folder is "flags".
+        string? folderPrefix = null;
+        if (!string.IsNullOrWhiteSpace(folderPath))
+        {
+            string normalized = Path.GetFullPath(folderPath)
+                .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            folderPrefix = normalized + Path.DirectorySeparatorChar;
+        }
 
-SELECT TOP (@PageSize)
-    j.JobId, j.ScreenshotId, s.FileName, s.FilePath, j.Status,
-    j.CreatedAt, j.AttemptCount, j.ErrorMessage
-FROM dbo.ProcessingJobs AS j
-INNER JOIN dbo.Screenshots AS s ON s.ScreenshotId = j.ScreenshotId
-ORDER BY j.CreatedAt DESC, j.JobId DESC;";
+        // Read eligible records first, then check physical existence in C#.
+        // File.Exists cannot be evaluated reliably by SQL Server LocalDB.
+        // Use the latest job when there is one, while keeping indexed images
+        // that have no processing job.
+        const string sql = @"
+SELECT j.JobId, s.ScreenshotId, s.FileName, s.FilePath, COALESCE(j.Status, s.OcrStatus),
+       s.AddedAt, COALESCE(j.AttemptCount, 0), j.ErrorMessage
+FROM dbo.Screenshots AS s
+OUTER APPLY (
+    SELECT TOP (1) JobId, Status, AttemptCount, ErrorMessage
+    FROM dbo.ProcessingJobs AS job
+    WHERE job.ScreenshotId = s.ScreenshotId
+    ORDER BY job.CreatedAt DESC, job.JobId DESC
+) AS j
+WHERE (@FolderPrefix IS NULL OR
+    (LEFT(s.FilePath, LEN(@FolderPrefix)) = @FolderPrefix
+     AND (@IncludeSubfolders = 1 OR
+          CHARINDEX(N'\', SUBSTRING(s.FilePath, LEN(@FolderPrefix) + 1, 4000)) = 0)))
+ORDER BY s.AddedAt DESC, s.ScreenshotId DESC;";
 
         await using var connection = SqlConnectionFactory.CreateConnection();
         await using var command = new SqlCommand(sql, connection);
-        command.Parameters.Add("@PageSize", SqlDbType.Int).Value = pageSize;
+        command.Parameters.Add("@FolderPrefix", SqlDbType.NVarChar, 1024).Value =
+            (object?)folderPrefix ?? DBNull.Value;
+        command.Parameters.Add("@IncludeSubfolders", SqlDbType.Bit).Value = includeSubfolders;
         await connection.OpenAsync(cancellationToken);
-        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
-
-        if (!await reader.ReadAsync(cancellationToken))
-            throw new InvalidOperationException("Could not read processing counts.");
-
-        int pending = reader.GetInt32(0);
-        int processing = reader.GetInt32(1);
-        int completed = reader.GetInt32(2);
-        int failed = reader.GetInt32(3);
-
-        var items = new List<ProcessingStatusItem>();
-        if (await reader.NextResultAsync(cancellationToken))
+        var eligible = new List<ProcessingStatusItem>();
+        await using (var reader = await command.ExecuteReaderAsync(cancellationToken))
         {
             while (await reader.ReadAsync(cancellationToken))
             {
-                items.Add(new ProcessingStatusItem(
-                    reader.GetInt32(0),
-                    reader.GetInt32(1),
-                    reader.GetString(2),
-                    reader.GetString(3),
-                    reader.GetString(4),
-                    reader.GetDateTime(5),
-                    reader.GetInt32(6),
-                    reader.IsDBNull(7) ? null : reader.GetString(7)));
+                var item = new ProcessingStatusItem(
+                    reader.IsDBNull(0) ? null : reader.GetInt32(0), reader.GetInt32(1),
+                    reader.GetString(2), reader.GetString(3), reader.GetString(4),
+                    reader.GetDateTime(5), reader.GetInt32(6),
+                    reader.IsDBNull(7) ? null : reader.GetString(7));
+                // Missing files stay in SQL but are hidden from both scopes.
+                if (!string.IsNullOrWhiteSpace(item.FilePath) && File.Exists(item.FilePath))
+                    eligible.Add(item);
             }
         }
+
+        int pending = eligible.Count(x => x.Status == "Pending");
+        int processing = eligible.Count(x => x.Status == "Processing");
+        int completed = eligible.Count(x => x.Status == "Completed");
+        int failed = eligible.Count(x => x.Status == "Failed");
+        IReadOnlyList<ProcessingStatusItem> items = pageSize.HasValue
+            ? eligible.Take(pageSize.Value).ToList() : eligible;
 
         return new ProcessingStatusSnapshot(
             pending, processing, completed, failed, items);
     }
 }
 
-/// <summary>Actual SQL counts are job counts, not unique screenshot counts.</summary>
+/// <summary>Counts each available screenshot once.</summary>
 public sealed record ProcessingStatusSnapshot(
     int PendingCount,
     int ProcessingCount,
@@ -76,11 +91,11 @@ public sealed record ProcessingStatusSnapshot(
     IReadOnlyList<ProcessingStatusItem> Items);
 
 public sealed record ProcessingStatusItem(
-    int JobId,
+    int? JobId,
     int ScreenshotId,
     string FileName,
     string FilePath,
     string Status,
-    DateTime CreatedAt,
+    DateTime AddedAt,
     int AttemptCount,
     string? ErrorMessage);

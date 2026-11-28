@@ -11,19 +11,26 @@ namespace RecallFrame.WinForms.Forms.Platform;
 public partial class ScreenshotSourcesForm : Form
 {
     private readonly ISourceRepository? _sourceRepository;
-    private readonly Func<ScreenshotSource, CancellationToken, Task>? _scanNow;
     private readonly Func<ScreenshotSource, CancellationToken, Task>? _applyMonitoring;
     private ScreenshotSource? _currentSource;
-    private CancellationTokenSource? _scanCancellation;
     private bool _loadingControls;
     private bool _busy;
-    private bool _unsavedChanges;
+
+    // MDI navigation keeps pages alive. Track when this page is hidden so a
+    // rejected/unsaved path is replaced by the actual SQL setting on return.
+    private bool _settingsLoadedOnce;
+    private bool _hiddenSinceLastVisit;
+    private bool _refreshingWhenReopened;
 
     // Required by the Visual Studio WinForms Designer.
     // Do NOT use this overload at runtime: it is a preview without database wiring.
     public ScreenshotSourcesForm()
     {
         InitializeComponent();
+        // Allow manual path entry so invalid paths can be validated on Save Settings.
+        // Browse remains available; no folder is changed until the user saves.
+        folderPathTextBox.ReadOnly = false;
+        folderPathTextBox.TabStop = true;
         WireEvents();
         viewportPanel.ClientSizeChanged += (_, _) => FitWorkspaceWidth();
         FitWorkspaceWidth();
@@ -38,13 +45,12 @@ public partial class ScreenshotSourcesForm : Form
         Func<ScreenshotSource, CancellationToken, Task>? applyMonitoring = null) : this()
     {
         _sourceRepository = sourceRepository ?? throw new ArgumentNullException(nameof(sourceRepository));
-        _scanNow = scanNow;
         _applyMonitoring = applyMonitoring;
         UpdateButtons();
     }
 
     // Keep the content in the same left-aligned workspace used by MainForm.
-    // Keep both setting and scan cards responsive inside the MDI workspace.
+    // Keep the settings card responsive inside the MDI workspace.
     private bool _fittingWorkspace;
 
     private void FitWorkspaceWidth()
@@ -61,11 +67,9 @@ public partial class ScreenshotSourcesForm : Form
             int width = Math.Max(minWidth, Math.Min(maxWidth, usable));
 
             if (cardFrame.Width != width) cardFrame.Width = width;
-            if (scanFrame.Width != width) scanFrame.Width = width;
             workspaceLabel.Width = width;
             titleLabel.Width = width;
             subtitleLabel.Width = width;
-            footerHintLabel.Width = width;
 
             // Scroll rather than overlap when an exceptionally narrow MDI area is used.
             var scrollSize = new Size(gutter * 2 + width, pagePanel.Height);
@@ -78,20 +82,13 @@ public partial class ScreenshotSourcesForm : Form
     private void WireEvents()
     {
         Load += ScreenshotSourcesForm_Load;
-        FormClosed += (_, _) =>
-        {
-            _scanCancellation?.Cancel();
-            _scanCancellation?.Dispose();
-        };
+        VisibleChanged += ScreenshotSourcesForm_VisibleChanged;
         browseButton.Click += BrowseButton_Click;
         saveSettingsButton.Click += async (_, _) => await SaveSettingsAsync();
-        scanNowButton.Click += async (_, _) => await ScanNowAsync();
         monitorCheckBox.CheckedChanged += (_, _) => MarkAsChanged();
         subfoldersCheckBox.CheckedChanged += (_, _) => MarkAsChanged();
         folderPathTextBox.TextChanged += (_, _) => MarkAsChanged();
 
-        toolTip.SetToolTip(scanNowButton,
-            "Scan the saved folder and register images as Pending jobs. Uses SQL Server.");
     }
 
     private async void ScreenshotSourcesForm_Load(object? sender, EventArgs e)
@@ -107,6 +104,37 @@ public partial class ScreenshotSourcesForm : Form
         }
 
         await LoadSettingsAsync();
+        _settingsLoadedOnce = true;
+    }
+
+    /// <summary>
+    /// MainForm hides MDI pages instead of destroying them. When returning from
+    /// another page, discard unsaved UI edits and reload the committed SQL data.
+    /// The initial Load event remains responsible for the first load.
+    /// </summary>
+    private async void ScreenshotSourcesForm_VisibleChanged(object? sender, EventArgs e)
+    {
+        if (!Visible)
+        {
+            if (_settingsLoadedOnce)
+                _hiddenSinceLastVisit = true;
+            return;
+        }
+
+        if (!_hiddenSinceLastVisit || !_settingsLoadedOnce ||
+            _refreshingWhenReopened || _sourceRepository is null || _busy)
+            return;
+
+        _hiddenSinceLastVisit = false;
+        _refreshingWhenReopened = true;
+        try
+        {
+            await LoadSettingsAsync();
+        }
+        finally
+        {
+            _refreshingWhenReopened = false;
+        }
     }
 
     private async Task LoadSettingsAsync()
@@ -121,9 +149,8 @@ public partial class ScreenshotSourcesForm : Form
             try
             {
                 folderPathTextBox.Text = _currentSource?.FolderPath ?? string.Empty;
-                monitorCheckBox.Checked = _currentSource?.MonitorEnabled ?? true;
+                monitorCheckBox.Checked = _currentSource?.MonitorEnabled ?? false;
                 subfoldersCheckBox.Checked = _currentSource?.IncludeSubfolders ?? false;
-                _unsavedChanges = false;
             }
             finally { _loadingControls = false; }
 
@@ -162,38 +189,85 @@ public partial class ScreenshotSourcesForm : Form
     private void MarkAsChanged()
     {
         if (_loadingControls) return;
-        _unsavedChanges = true;
         SetStatus("Unsaved changes", Color.FromArgb(175, 105, 32));
         UpdateButtons();
+    }
+
+    // Validation 1 — screenshot source folder. Read-only inspection.
+    private bool TryValidateScreenshotFolder(out string validPath)
+    {
+        validPath = string.Empty;
+        string input = folderPathTextBox.Text.Trim();
+
+        if (string.IsNullOrWhiteSpace(input))
+            return ShowFolderValidationError("Please select a screenshot folder.");
+
+        // Relative paths depend on the process working directory and can point
+        // to the wrong folder when the application is launched elsewhere.
+        if (!Path.IsPathFullyQualified(input))
+            return ShowFolderValidationError("Enter a full folder path, such as E:\\Screenshots, or use Browse.");
+
+        try
+        {
+            validPath = Path.GetFullPath(input);
+        }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            return ShowFolderValidationError("This folder path is not valid. Please check it or use Browse.");
+        }
+
+        // The database column/approved repository limits the path to 450 chars.
+        if (validPath.Length > 450)
+            return ShowFolderValidationError("The folder path cannot exceed 450 characters.");
+
+        if (!Directory.Exists(validPath))
+            return ShowFolderValidationError("The selected folder does not exist or cannot be accessed.");
+
+        try
+        {
+            // Force a directory enumeration now. Directory.Exists alone cannot
+            // establish that we can scan the selected folder for images.
+            using var entries = Directory.EnumerateFileSystemEntries(validPath).GetEnumerator();
+            entries.MoveNext(); // Empty folders are valid.
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return ShowFolderValidationError("RecallFrame does not have permission to read this folder.");
+        }
+        catch (System.Security.SecurityException)
+        {
+            return ShowFolderValidationError("Windows blocked access to this folder.");
+        }
+        catch (DirectoryNotFoundException)
+        {
+            return ShowFolderValidationError("This folder is no longer available. Please select it again.");
+        }
+        catch (IOException)
+        {
+            return ShowFolderValidationError("This folder cannot be read right now. Check the drive and try again.");
+        }
+
+        return true;
+    }
+
+    private bool ShowFolderValidationError(string message)
+    {
+        SetStatus(message, Color.FromArgb(174, 58, 58));
+        folderPathTextBox.Focus();
+        folderPathTextBox.SelectAll();
+        MessageBox.Show(this, message, "Screenshot Folder Validation",
+            MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        return false;
     }
 
     private async Task SaveSettingsAsync()
     {
         if (_sourceRepository is null || _busy) return;
 
-        string path = folderPathTextBox.Text.Trim();
-        if (string.IsNullOrWhiteSpace(path) || !Directory.Exists(path))
-        {
-            SetStatus("Choose an existing folder", Color.FromArgb(174, 58, 58));
-            MessageBox.Show(this, "Select an existing screenshot folder using Browse.",
-                "Folder Required", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        // Validation 1: Do not write SQL settings or start monitoring until the
+        // selected folder is valid and readable. No test files are created.
+        if (!TryValidateScreenshotFolder(out string path))
             return;
-        }
-
-        try { path = Path.GetFullPath(path); }
-        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
-        {
-            MessageBox.Show(this, "The folder path is invalid.\n\n" + ex.Message,
-                "Invalid Path", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-            return;
-        }
-
-        if (path.Length > 450)
-        {
-            MessageBox.Show(this, "The folder path cannot exceed 450 characters.",
-                "Path Too Long", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-            return;
-        }
 
         var settings = new ScreenshotSource
         {
@@ -225,13 +299,22 @@ public partial class ScreenshotSourcesForm : Form
         SetStatus("Saving settings...", Color.FromArgb(70, 83, 101));
         try
         {
+            // Save deactivation instead of deleting the source row, because
+            // historical screenshots may reference its SourceId.
             int savedId = await _sourceRepository.SaveAsync(settings);
             settings.SourceId = savedId;
-            _currentSource = settings;
+
+            _currentSource = settings.MonitorEnabled ? settings : null;
             _loadingControls = true;
-            try { folderPathTextBox.Text = settings.FolderPath; }
+            try
+            {
+                folderPathTextBox.Text = settings.MonitorEnabled
+                    ? settings.FolderPath : string.Empty;
+                monitorCheckBox.Checked = settings.MonitorEnabled;
+                if (!settings.MonitorEnabled)
+                    subfoldersCheckBox.Checked = false;
+            }
             finally { _loadingControls = false; }
-            _unsavedChanges = false;
         }
         catch (Exception ex)
         {
@@ -248,7 +331,7 @@ public partial class ScreenshotSourcesForm : Form
                 await _applyMonitoring(settings, CancellationToken.None);
             SetStatus(settings.MonitorEnabled
                     ? "Saved — monitoring active; new images create Pending jobs"
-                    : "Saved — monitoring disabled (Scan Now remains available)",
+                    : "Stopped — folder unlinked; Sync Now will not scan it",
                 Color.FromArgb(47, 112, 82));
         }
         catch (Exception ex)
@@ -260,38 +343,6 @@ public partial class ScreenshotSourcesForm : Form
                 "RecallFrame - Monitoring Error", MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
         finally { SetBusy(false); }
-    }
-
-    // Manual scan works even when automatic monitoring is off.
-    private async Task ScanNowAsync()
-    {
-        if (_busy || _unsavedChanges || _scanNow is null || _currentSource is null)
-            return;
-
-        SetBusy(true);
-        _scanCancellation = new CancellationTokenSource();
-        SetStatus("Scanning screenshots...", Color.FromArgb(70, 83, 101));
-        try
-        {
-            await _scanNow(_currentSource, _scanCancellation.Token);
-            SetStatus("Scan request completed", Color.FromArgb(47, 112, 82));
-        }
-        catch (OperationCanceledException) when (_scanCancellation.IsCancellationRequested)
-        {
-            SetStatus("Scan canceled", Color.FromArgb(175, 105, 32));
-        }
-        catch (Exception ex)
-        {
-            SetStatus("Scan failed", Color.FromArgb(174, 58, 58));
-            MessageBox.Show(this, "The screenshot scan failed.\n\n" + ex.Message,
-                "RecallFrame - Scan Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
-        }
-        finally
-        {
-            _scanCancellation?.Dispose();
-            _scanCancellation = null;
-            SetBusy(false);
-        }
     }
 
     private void SetBusy(bool busy)
@@ -307,8 +358,7 @@ public partial class ScreenshotSourcesForm : Form
     private void UpdateButtons()
     {
         saveSettingsButton.Enabled = _sourceRepository is not null && !_busy;
-        scanNowButton.Enabled = _scanNow is not null && _currentSource is not null
-            && !_busy && !_unsavedChanges;
+
     }
 
     private void SetStatus(string message, Color foreground)

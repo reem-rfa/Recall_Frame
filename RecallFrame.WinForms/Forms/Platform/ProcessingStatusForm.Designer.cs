@@ -2,7 +2,7 @@ namespace RecallFrame.WinForms.Forms.Platform
 {
     partial class ProcessingStatusForm
     {
-        private System.ComponentModel.IContainer? components = null;
+        private System.ComponentModel.IContainer components = null;
         private Panel viewportPanel;
         private Panel contentPanel;
         private Label eyebrowLabel;
@@ -318,7 +318,7 @@ namespace RecallFrame.WinForms.Forms.Platform
             footerLabel.Location = new Point(2, 656);
             footerLabel.Size = new Size(1048, 28);
             footerLabel.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
-            footerLabel.Text = "Retry moves a failed job to Pending. OCR requires a connected processing worker.";
+            footerLabel.Text = "Retry returns a failed OCR job to the automatic processing queue.";
             footerLabel.ForeColor = Color.FromArgb(111, 126, 145);
             footerLabel.Font = new Font("Segoe UI", 8.5F);
             footerLabel.AutoEllipsis = true;

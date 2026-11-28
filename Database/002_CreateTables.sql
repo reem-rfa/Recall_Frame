@@ -36,9 +36,19 @@ CREATE TABLE dbo.ProcessingJobs (
     Status       NVARCHAR(20) NOT NULL CONSTRAINT DF_Jobs_Status DEFAULT N'Pending'
                  CONSTRAINT CK_Jobs_Status CHECK (Status IN (N'Pending', N'Processing', N'Completed', N'Failed')),
     CreatedAt    DATETIME2 NOT NULL CONSTRAINT DF_Jobs_CreatedAt DEFAULT SYSDATETIME(),
+    StartedAt    DATETIME2 NULL,                    -- وقت بدء آخر محاولة OCR
     CompletedAt  DATETIME2 NULL,
+    AttemptCount INT NOT NULL CONSTRAINT DF_ProcessingJobs_AttemptCount DEFAULT 0,
     ErrorMessage NVARCHAR(2000) NULL
 );
+
+-- ترقية قواعد أُنشئت بنسخة أقدم من هذا السكربت (بدون StartedAt / AttemptCount).
+IF COL_LENGTH(N'dbo.ProcessingJobs', N'StartedAt') IS NULL
+    ALTER TABLE dbo.ProcessingJobs ADD StartedAt DATETIME2 NULL;
+
+IF COL_LENGTH(N'dbo.ProcessingJobs', N'AttemptCount') IS NULL
+    ALTER TABLE dbo.ProcessingJobs ADD AttemptCount INT NOT NULL
+        CONSTRAINT DF_ProcessingJobs_AttemptCount DEFAULT 0;
 
 IF OBJECT_ID(N'dbo.Tags', N'U') IS NULL
 CREATE TABLE dbo.Tags (

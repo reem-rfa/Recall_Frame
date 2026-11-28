@@ -10,6 +10,10 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <EmbeddedResource Include="..\RecallFrameLogo.Transparent.png" LogicalName="RecallFrame.WinForms.RecallFrameLogo.Transparent.png" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\RecallFrame.Core\RecallFrame.Core.csproj" />
     <ProjectReference Include="..\RecallFrame.DataAccess\RecallFrame.DataAccess.csproj" />
     <ProjectReference Include="..\RecallFrame.Services\RecallFrame.Services.csproj" />
@@ -17,6 +21,9 @@
 
   <ItemGroup>
     <PackageReference Include="System.Configuration.ConfigurationManager" Version="8.0.0" />
+    <None Update="tessdata\*.traineddata" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <!-- Database scripts next to the exe: the app creates RecallFrameDb on first start (demo data excluded). -->
+    <None Include="..\Database\*.sql" Exclude="..\Database\005_SeedDemoData.sql" LinkBase="Database" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>

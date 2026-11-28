@@ -97,7 +97,7 @@ public partial class StatisticsForm : Form
         }
         catch (Exception ex)
         {
-            MessageBox.Show("تعذر تحميل الإحصائيات: " + ex.Message, "Statistics",
+            MessageBox.Show("Could not load statistics: " + ex.Message, "Statistics",
                 MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
     }

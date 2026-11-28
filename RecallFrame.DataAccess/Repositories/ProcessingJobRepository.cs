@@ -71,11 +71,31 @@ SET Status = N'Failed', CompletedAt = @Time, ErrorMessage = @Error
 WHERE JobId = @Id AND Status IN (N'Pending', N'Processing');",
             jobId, completedAt, errorMessage);
 
-    public Task ResetForRetryAsync(int jobId) =>
-        SetStateAsync(@"
+    public async Task ResetForRetryAsync(int jobId)
+    {
+        const string resetJob = @"
 UPDATE dbo.ProcessingJobs
 SET Status = N'Pending', StartedAt = NULL, CompletedAt = NULL, ErrorMessage = NULL
-WHERE JobId = @Id AND Status = N'Failed';", jobId, null);
+OUTPUT INSERTED.ScreenshotId
+WHERE JobId = @Id AND Status = N'Failed';";
+        const string resetScreenshot = @"
+UPDATE dbo.Screenshots
+SET OcrStatus = N'Pending'
+WHERE ScreenshotId = @Id AND OcrStatus <> N'Completed';";
+
+        await using var connection = SqlConnectionFactory.CreateConnection();
+        await connection.OpenAsync();
+        await using var transaction = (SqlTransaction)await connection.BeginTransactionAsync();
+        await using var jobCommand = new SqlCommand(resetJob, connection, transaction);
+        jobCommand.Parameters.Add("@Id", SqlDbType.Int).Value = jobId;
+        if (await jobCommand.ExecuteScalarAsync() is not int screenshotId)
+            throw new InvalidOperationException($"Job {jobId} was not found in the required state.");
+
+        await using var screenshotCommand = new SqlCommand(resetScreenshot, connection, transaction);
+        screenshotCommand.Parameters.Add("@Id", SqlDbType.Int).Value = screenshotId;
+        await screenshotCommand.ExecuteNonQueryAsync();
+        await transaction.CommitAsync();
+    }
 
     private static async Task<ProcessingJob?> GetOneAsync(string clause, int id)
     {

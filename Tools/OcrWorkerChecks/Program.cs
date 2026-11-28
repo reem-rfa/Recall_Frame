@@ -48,7 +48,7 @@ static async Task CheckFailureAndRetryAsync()
     Console.WriteLine("[1] Testing Failed -> Retry -> Completed");
 
     var screenshots = new FakeScreenshotRepository();
-    var jobs = new FakeJobRepository();
+    var jobs = new FakeJobRepository(screenshots);
     var ocr = new FailOnceOcrService();
 
     var queue = new ProcessingQueueService(
@@ -121,7 +121,7 @@ static async Task CheckGracefulStopAsync()
     Console.WriteLine("[2] Testing graceful shutdown");
 
     var screenshots = new FakeScreenshotRepository();
-    var jobs = new FakeJobRepository();
+    var jobs = new FakeJobRepository(screenshots);
     var ocr = new ControlledOcrService();
 
     var queue = new ProcessingQueueService(
@@ -213,6 +213,12 @@ sealed class FakeScreenshotRepository : IScreenshotRepository
         Task.FromResult<IReadOnlyList<ScreenshotItem>>(
             new[] { Item });
 
+    public Task<IReadOnlyList<ScreenshotItem>> GetRecentBySourceAsync(int count, int sourceId) =>
+        throw new NotSupportedException();
+
+    public Task<IReadOnlyList<ScreenshotItem>> GetLibraryImagesAsync(int? sourceId, bool favoritesOnly = false) =>
+        throw new NotSupportedException();
+
     public Task UpdateTitleAsync(int id, string title)
     {
         Item.Title = title;
@@ -252,7 +258,7 @@ sealed class FakeScreenshotRepository : IScreenshotRepository
 }
 
 // Fake job repository: RAM only, no SQL.
-sealed class FakeJobRepository : IProcessingJobRepository
+sealed class FakeJobRepository(FakeScreenshotRepository screenshots) : IProcessingJobRepository
 {
     public ProcessingJob? Job { get; private set; }
 
@@ -355,6 +361,9 @@ sealed class FakeJobRepository : IProcessingJobRepository
         Check(
             job.Status == OcrStatus.Failed,
             "Only Failed jobs can be retried.");
+
+        if (screenshots.Item.OcrStatus != OcrStatus.Completed)
+            screenshots.Item.OcrStatus = OcrStatus.Pending;
 
         job.Status = OcrStatus.Pending;
         job.StartedAt = null;

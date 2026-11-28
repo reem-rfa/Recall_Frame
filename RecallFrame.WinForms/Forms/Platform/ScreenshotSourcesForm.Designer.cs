@@ -31,14 +31,7 @@ namespace RecallFrame.WinForms.Forms.Platform
         private TableLayoutPanel actionsRow;
         private Button saveSettingsButton;
         private Label statusLabel;
-        private Panel scanFrame;
-        private Panel scanPanel;
-        private TableLayoutPanel scanLayout;
-        private Panel scanTextPanel;
-        private Label scanTitleLabel;
-        private Label scanHintLabel;
-        private Button scanNowButton;
-        private Label footerHintLabel;
+
         private ToolTip toolTip;
 
         protected override void Dispose(bool disposing)
@@ -79,14 +72,7 @@ namespace RecallFrame.WinForms.Forms.Platform
             actionsRow = new TableLayoutPanel();
             saveSettingsButton = new Button();
             statusLabel = new Label();
-            scanFrame = new Panel();
-            scanPanel = new Panel();
-            scanLayout = new TableLayoutPanel();
-            scanTextPanel = new Panel();
-            scanTitleLabel = new Label();
-            scanHintLabel = new Label();
-            scanNowButton = new Button();
-            footerHintLabel = new Label();
+
             toolTip = new ToolTip(components);
 
             viewportPanel.SuspendLayout();
@@ -100,10 +86,7 @@ namespace RecallFrame.WinForms.Forms.Platform
             subfoldersRow.SuspendLayout();
             subfoldersTextPanel.SuspendLayout();
             actionsRow.SuspendLayout();
-            scanFrame.SuspendLayout();
-            scanPanel.SuspendLayout();
-            scanLayout.SuspendLayout();
-            scanTextPanel.SuspendLayout();
+
             SuspendLayout();
 
             // Overall page follows MainForm's restrained green/neutral palette.
@@ -116,14 +99,13 @@ namespace RecallFrame.WinForms.Forms.Platform
 
             pagePanel.Name = "pagePanel";
             pagePanel.Dock = DockStyle.Top;
-            pagePanel.Height = 735;
+            pagePanel.Height = 560;
             pagePanel.BackColor = Color.FromArgb(247, 249, 248);
             pagePanel.Controls.Add(workspaceLabel);
             pagePanel.Controls.Add(titleLabel);
             pagePanel.Controls.Add(subtitleLabel);
             pagePanel.Controls.Add(cardFrame);
-            pagePanel.Controls.Add(scanFrame);
-            pagePanel.Controls.Add(footerHintLabel);
+
 
             workspaceLabel.Name = "workspaceLabel";
             workspaceLabel.Location = new Point(44, 30);
@@ -375,78 +357,6 @@ namespace RecallFrame.WinForms.Forms.Platform
             statusLabel.TextAlign = ContentAlignment.MiddleRight;
             statusLabel.AutoEllipsis = true;
 
-            // Separate scan action card, like the approved visual reference.
-            scanFrame.Name = "scanFrame";
-            scanFrame.Location = new Point(44, 552);
-            scanFrame.Size = new Size(980, 106);
-            scanFrame.Padding = new Padding(1);
-            scanFrame.BackColor = Color.FromArgb(222, 230, 232);
-            scanFrame.Controls.Add(scanPanel);
-
-            scanPanel.Name = "scanPanel";
-            scanPanel.Dock = DockStyle.Fill;
-            scanPanel.BackColor = Color.White;
-            scanPanel.Controls.Add(scanLayout);
-
-            scanLayout.Name = "scanLayout";
-            scanLayout.Dock = DockStyle.Fill;
-            scanLayout.Margin = Padding.Empty;
-            scanLayout.Padding = new Padding(24, 14, 24, 14);
-            scanLayout.ColumnCount = 2;
-            scanLayout.RowCount = 1;
-            scanLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
-            scanLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 150F));
-            scanLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
-            scanLayout.Controls.Add(scanTextPanel, 0, 0);
-            scanLayout.Controls.Add(scanNowButton, 1, 0);
-
-            scanTextPanel.Name = "scanTextPanel";
-            scanTextPanel.Dock = DockStyle.Fill;
-            scanTextPanel.Margin = Padding.Empty;
-            scanTextPanel.Controls.Add(scanTitleLabel);
-            scanTextPanel.Controls.Add(scanHintLabel);
-
-            scanTitleLabel.Name = "scanTitleLabel";
-            scanTitleLabel.Location = new Point(0, 9);
-            scanTitleLabel.Size = new Size(600, 25);
-            scanTitleLabel.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
-            scanTitleLabel.Text = "Scan this folder";
-            scanTitleLabel.Font = new Font("Segoe UI", 10F, FontStyle.Bold);
-            scanTitleLabel.ForeColor = Color.FromArgb(38, 55, 76);
-            scanTitleLabel.TextAlign = ContentAlignment.MiddleLeft;
-            scanTitleLabel.AutoEllipsis = true;
-
-            scanHintLabel.Name = "scanHintLabel";
-            scanHintLabel.Location = new Point(0, 37);
-            scanHintLabel.Size = new Size(600, 23);
-            scanHintLabel.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
-            scanHintLabel.Text = "Check for screenshots that have not been indexed yet.";
-            scanHintLabel.Font = new Font("Segoe UI", 9F);
-            scanHintLabel.ForeColor = Color.FromArgb(111, 126, 145);
-            scanHintLabel.TextAlign = ContentAlignment.MiddleLeft;
-            scanHintLabel.AutoEllipsis = true;
-
-            scanNowButton.Name = "scanNowButton";
-            scanNowButton.Dock = DockStyle.Fill;
-            scanNowButton.Margin = new Padding(8, 15, 0, 15);
-            scanNowButton.Text = "Scan Now";
-            scanNowButton.Font = new Font("Segoe UI", 9F, FontStyle.Bold);
-            scanNowButton.BackColor = Color.FromArgb(45, 103, 176);
-            scanNowButton.ForeColor = Color.White;
-            scanNowButton.FlatStyle = FlatStyle.Flat;
-            scanNowButton.FlatAppearance.BorderSize = 0;
-            scanNowButton.UseVisualStyleBackColor = false;
-            scanNowButton.TabIndex = 4;
-
-            footerHintLabel.Name = "footerHintLabel";
-            footerHintLabel.Location = new Point(44, 670);
-            footerHintLabel.Size = new Size(980, 29);
-            footerHintLabel.Font = new Font("Segoe UI", 8.5F);
-            footerHintLabel.ForeColor = Color.FromArgb(111, 126, 145);
-            footerHintLabel.Text = "Scanning will be available when the monitoring service is connected.";
-            footerHintLabel.TextAlign = ContentAlignment.MiddleLeft;
-            footerHintLabel.AutoEllipsis = true;
-
             AutoScaleDimensions = new SizeF(96F, 96F);
             AutoScaleMode = AutoScaleMode.Dpi;
             ClientSize = new Size(1150, 745);
@@ -460,10 +370,9 @@ namespace RecallFrame.WinForms.Forms.Platform
             Text = "Screenshot Sources";
             Controls.Add(viewportPanel);
 
-            scanTextPanel.ResumeLayout(false);
-            scanLayout.ResumeLayout(false);
-            scanPanel.ResumeLayout(false);
-            scanFrame.ResumeLayout(false);
+
+
+
             actionsRow.ResumeLayout(false);
             subfoldersTextPanel.ResumeLayout(false);
             subfoldersRow.ResumeLayout(false);

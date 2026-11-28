@@ -19,7 +19,7 @@ public class CollectionRepository : ICollectionRepository
 
         // منع تكرار اسم المجموعة
         if (await NameExistsAsync(conn, name, excludeId: 0))
-            throw new InvalidOperationException("توجد مجموعة بنفس الاسم.");
+            throw new InvalidOperationException("A collection with this name already exists.");
 
         string sql = "INSERT INTO dbo.Collections (Name) OUTPUT INSERTED.CollectionId VALUES (@Name)";
         await using var cmd = new SqlCommand(sql, conn);
@@ -83,7 +83,7 @@ public class CollectionRepository : ICollectionRepository
 
         // منع التكرار مع مجموعة ثانية
         if (await NameExistsAsync(conn, newName, excludeId: collectionId))
-            throw new InvalidOperationException("توجد مجموعة بنفس الاسم.");
+            throw new InvalidOperationException("A collection with this name already exists.");
 
         string sql = "UPDATE dbo.Collections SET Name = @Name WHERE CollectionId = @Id";
         await using var cmd = new SqlCommand(sql, conn);
@@ -189,9 +189,9 @@ public class CollectionRepository : ICollectionRepository
     {
         name = (name ?? "").Trim();
         if (name == "")
-            throw new ArgumentException("اسم المجموعة لا يمكن أن يكون فارغًا.");
+            throw new ArgumentException("Collection name cannot be empty.");
         if (name.Length > 100)
-            throw new ArgumentException("اسم المجموعة يجب ألا يزيد عن 100 حرف.");
+            throw new ArgumentException("Collection name must be 100 characters or fewer.");
         return name;
     }
 

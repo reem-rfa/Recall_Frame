@@ -36,7 +36,7 @@ try
 {
     // تحقق قبل أي شيء: المصدر موجود؟
     if (await Scalar("SELECT COUNT(*) FROM dbo.ScreenshotSources WHERE SourceId = @S", ("@S", SourceId)) == 0)
-    { Console.WriteLine($"SourceId={SourceId} غير موجود. أوقفت الاختبار بدون أي تعديل."); return 2; }
+    { Console.WriteLine($"SourceId={SourceId} was not found. Test stopped without changing anything."); return 2; }
     await CleanTestRows(); // يمنع تكرار FilePath لو توقف تشغيل سابق في النص
     int before = await Scalar("SELECT COUNT(*) FROM dbo.Screenshots");
 

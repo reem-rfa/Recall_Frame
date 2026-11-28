@@ -1,6 +1,6 @@
-using System.Configuration;
 using System.Data;
 using Microsoft.Data.SqlClient;
+using RecallFrame.DataAccess.Database;
 using RecallFrame.Core.Enums;
 using RecallFrame.Core.Interfaces;
 using RecallFrame.Core.Models;
@@ -14,8 +14,7 @@ public class ScreenshotRepository : IScreenshotRepository
     public ScreenshotRepository(string? connectionString = null)
     {
         _connectionString = connectionString
-            ?? ConfigurationManager.ConnectionStrings["RecallFrameDatabase"]?.ConnectionString
-            ?? "Server=(localdb)\\MSSQLLocalDB;Database=RecallFrameDb;Trusted_Connection=True;TrustServerCertificate=True;";
+            ?? SqlConnectionFactory.ConnectionString;
     }
 
     public async Task<int> InsertAsync(ScreenshotItem screenshot)
@@ -102,6 +101,99 @@ public class ScreenshotRepository : IScreenshotRepository
         return list;
     }
 
+    // The current source ID identifies the active folder configuration, not
+    // the only historical source record allowed in the gallery. Relinking a
+    // folder may create a new SourceId for the same physical path.
+    // Match each screenshot's actual FilePath against that active folder.
+    public async Task<IReadOnlyList<ScreenshotItem>> GetRecentBySourceAsync(int count, int sourceId)
+    {
+        if (sourceId <= 0) return Array.Empty<ScreenshotItem>();
+
+        const string sql = @"SELECT
+                s.ScreenshotId, s.SourceId, s.FilePath, s.FileName, s.Title,
+                s.OcrText, s.AiDescription, s.OcrStatus, s.IsFavorite,
+                s.CapturedAt, s.AddedAt, s.FileSize, s.Width, s.Height
+            FROM dbo.Screenshots s
+
+            INNER JOIN dbo.ScreenshotSources activeSource
+                ON activeSource.SourceId = @SourceId
+            CROSS APPLY (
+                SELECT CASE
+                    WHEN RIGHT(RTRIM(activeSource.FolderPath), 1) = N'\'
+                        THEN RTRIM(activeSource.FolderPath)
+                    ELSE RTRIM(activeSource.FolderPath) + N'\'
+                END AS FolderPrefix
+            ) activeFolder
+            WHERE 1 = 1
+            AND LEFT(s.FilePath, LEN(activeFolder.FolderPrefix)) = activeFolder.FolderPrefix
+            AND (
+                activeSource.IncludeSubfolders = 1
+                OR CHARINDEX(N'\', SUBSTRING(s.FilePath,
+                    LEN(activeFolder.FolderPrefix) + 1, 4000)) = 0
+            )
+            ORDER BY s.AddedAt DESC, s.ScreenshotId DESC;";
+
+        var list = new List<ScreenshotItem>();
+        await using var connection = new SqlConnection(_connectionString);
+        await connection.OpenAsync();
+        await using var command = new SqlCommand(sql, connection);
+        command.Parameters.Add("@SourceId", SqlDbType.Int).Value = sourceId;
+        await using var reader = await command.ExecuteReaderAsync();
+        // File existence belongs to the local filesystem, not SQL Server.
+        // Filter before Take so a deleted recent screenshot cannot displace
+        // a valid older screenshot from Home or the AI screenshot picker.
+        int limit = count <= 0 ? 50 : count;
+        while (await reader.ReadAsync())
+        {
+            var screenshot = MapScreenshot(reader);
+            if (!File.Exists(screenshot.FilePath))
+                continue;
+
+            list.Add(screenshot);
+            if (list.Count >= limit)
+                break;
+        }
+        return list;
+    }
+
+    public async Task<IReadOnlyList<ScreenshotItem>> GetLibraryImagesAsync(int? sourceId, bool favoritesOnly = false)
+    {
+        if (sourceId == 0)
+            return Array.Empty<ScreenshotItem>();
+
+        const string sql = @"
+SELECT s.ScreenshotId, s.SourceId, s.FilePath, s.FileName, s.Title,
+       NULL AS OcrText, NULL AS AiDescription, s.OcrStatus, s.IsFavorite,
+       s.CapturedAt, s.AddedAt, s.FileSize, s.Width, s.Height
+FROM dbo.Screenshots AS s
+LEFT JOIN dbo.ScreenshotSources AS src ON src.SourceId = @SourceId
+CROSS APPLY (
+    SELECT CASE WHEN RIGHT(RTRIM(src.FolderPath), 1) = N'\'
+           THEN RTRIM(src.FolderPath) ELSE RTRIM(src.FolderPath) + N'\' END AS Prefix
+) AS folder
+WHERE (@FavoritesOnly = 0 OR s.IsFavorite = 1)
+  AND (@SourceId IS NULL OR
+       (LEFT(s.FilePath, LEN(folder.Prefix)) = folder.Prefix
+        AND (src.IncludeSubfolders = 1 OR
+             CHARINDEX(N'\', SUBSTRING(s.FilePath, LEN(folder.Prefix) + 1, 4000)) = 0)))
+ORDER BY s.AddedAt DESC, s.ScreenshotId DESC;";
+
+        var items = new List<ScreenshotItem>();
+        await using var connection = new SqlConnection(_connectionString);
+        await using var command = new SqlCommand(sql, connection);
+        command.Parameters.Add("@SourceId", SqlDbType.Int).Value = (object?)sourceId ?? DBNull.Value;
+        command.Parameters.Add("@FavoritesOnly", SqlDbType.Bit).Value = favoritesOnly;
+        await connection.OpenAsync();
+        await using var reader = await command.ExecuteReaderAsync();
+        while (await reader.ReadAsync())
+        {
+            ScreenshotItem item = MapScreenshot(reader);
+            if (File.Exists(item.FilePath))
+                items.Add(item);
+        }
+        return items;
+    }
+
     public async Task UpdateTitleAsync(int screenshotId, string title)
     {
         const string sql = "UPDATE dbo.Screenshots SET Title = @Title WHERE ScreenshotId = @ScreenshotId;";
@@ -148,6 +240,47 @@ public class ScreenshotRepository : IScreenshotRepository
         await command.ExecuteNonQueryAsync();
     }
 
+    public async Task<(int Id, string Path)?> GetNextForAutoDescriptionAsync(
+        int sourceId, string folderPath, bool includeSubfolders, int afterId, CancellationToken cancellationToken)
+    {
+        const string sql = @"
+SELECT TOP (1) s.ScreenshotId, s.FilePath
+FROM dbo.Screenshots s
+INNER JOIN dbo.ScreenshotSources src ON src.SourceId = s.SourceId
+WHERE s.SourceId = @SourceId AND src.FolderPath = @FolderPath
+  AND src.IncludeSubfolders = @IncludeSubfolders
+  AND src.SourceId = (SELECT MAX(SourceId) FROM dbo.ScreenshotSources WHERE MonitorEnabled = 1)
+  AND s.ScreenshotId > @AfterId
+  AND NULLIF(LTRIM(RTRIM(s.AiDescription)), N'') IS NULL
+  AND LOWER(RIGHT(s.FilePath, CHARINDEX(N'.', REVERSE(s.FilePath) + N'.'))) IN
+      (N'.png', N'.jpg', N'.jpeg', N'.webp', N'.gif')
+ORDER BY s.ScreenshotId;";
+
+        await using var connection = new SqlConnection(_connectionString);
+        await using var command = new SqlCommand(sql, connection);
+        command.Parameters.Add("@SourceId", SqlDbType.Int).Value = sourceId;
+        command.Parameters.Add("@FolderPath", SqlDbType.NVarChar, 450).Value = folderPath;
+        command.Parameters.Add("@IncludeSubfolders", SqlDbType.Bit).Value = includeSubfolders;
+        command.Parameters.Add("@AfterId", SqlDbType.Int).Value = afterId;
+        await connection.OpenAsync(cancellationToken);
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+        return await reader.ReadAsync(cancellationToken)
+            ? (reader.GetInt32(0), reader.GetString(1)) : null;
+    }
+
+    public async Task SaveAutoDescriptionIfEmptyAsync(int screenshotId, string description, CancellationToken cancellationToken)
+    {
+        const string sql = @"
+UPDATE dbo.Screenshots SET AiDescription = @Description
+WHERE ScreenshotId = @Id AND NULLIF(LTRIM(RTRIM(AiDescription)), N'') IS NULL;";
+        await using var connection = new SqlConnection(_connectionString);
+        await using var command = new SqlCommand(sql, connection);
+        command.Parameters.Add("@Id", SqlDbType.Int).Value = screenshotId;
+        command.Parameters.Add("@Description", SqlDbType.NVarChar, -1).Value = description;
+        await connection.OpenAsync(cancellationToken);
+        await command.ExecuteNonQueryAsync(cancellationToken);
+    }
+
     public async Task UpdateAiDescriptionAsync(int screenshotId, string description)
     {
         const string sql = "UPDATE dbo.Screenshots SET AiDescription = @AiDescription WHERE ScreenshotId = @ScreenshotId;";
@@ -174,6 +307,22 @@ public class ScreenshotRepository : IScreenshotRepository
         command.Parameters.AddWithValue("@ScreenshotId", screenshotId);
 
         await command.ExecuteNonQueryAsync();
+    }
+
+    /// <summary>Retrieve only file identifiers and paths for one monitored source.</summary>
+    public async Task<IReadOnlyList<(int ScreenshotId, string FilePath)>> GetFilePathsBySourceAsync(int sourceId)
+    {
+        const string sql = @"SELECT ScreenshotId, FilePath FROM dbo.Screenshots WHERE SourceId = @SourceId;";
+        var results = new List<(int ScreenshotId, string FilePath)>();
+
+        await using var connection = new SqlConnection(_connectionString);
+        await connection.OpenAsync();
+        await using var command = new SqlCommand(sql, connection);
+        command.Parameters.Add("@SourceId", SqlDbType.Int).Value = sourceId;
+        await using var reader = await command.ExecuteReaderAsync();
+        while (await reader.ReadAsync())
+            results.Add((reader.GetInt32(0), reader.GetString(1)));
+        return results;
     }
 
     public async Task DeleteAsync(int screenshotId)

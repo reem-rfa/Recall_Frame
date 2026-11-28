@@ -1,0 +1,327 @@
+% RecallFrame — Project Report (Overleaf source)
+% Compiler: pdfLaTeX. Put screenshots in a folder named "figures/" (names below).
+% Missing images show a dashed placeholder box, so it compiles right away.
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[sfdefault]{noto}          % clean sans font, close to the Canva look
+\usepackage[margin=2.2cm,top=2.6cm,bottom=2.4cm,headsep=0.8cm]{geometry}
+\usepackage{booktabs}\usepackage{float}
+\usepackage{graphicx}
+\usepackage{float}
+\usepackage{xcolor,graphicx,tikz,tabularx,array,enumitem,fancyhdr,lastpage,titlesec,colortbl,caption,microtype}
+\usepackage[hidelinks]{hyperref}
+\usetikzlibrary{calc}
+
+% ---------- Colors ----------
+\definecolor{navy}{HTML}{161A3B}
+\definecolor{accent}{HTML}{4F55E0}
+\definecolor{lav}{HTML}{E9EBFD}
+\definecolor{card}{HTML}{F5F6FE}
+\definecolor{cardline}{HTML}{CDD0F5}
+\definecolor{rowalt}{HTML}{F7F8FE}
+\definecolor{muted}{HTML}{5B5F7A}
+\definecolor{grid}{HTML}{D9DBEA}
+
+% ---------- Headings ----------
+\titleformat{\section}{\color{navy}\Large\bfseries}{}{0pt}{}
+\titlespacing*{\section}{0pt}{1.4em}{0.5em}
+
+% ---------- Header / footer ----------
+\pagestyle{fancy}\fancyhf{}
+\fancyhead[L]{\footnotesize\color{muted}RecallFrame — Project Report}
+\fancyhead[R]{\footnotesize\color{muted}Visual Programming}
+\fancyfoot[C]{\footnotesize\color{muted}Page \thepage\ of \pageref{LastPage}}
+\renewcommand{\headrule}{\color{grid}\hrule height 0.4pt}
+\renewcommand{\footrulewidth}{0.4pt}
+\renewcommand{\footrule}{\color{grid}\hrule height 0.4pt\vspace{4pt}}
+
+% ---------- Lists, captions, misc ----------
+\setlist[itemize]{label={\color{accent}\tiny$\bullet$},leftmargin=1.4em,itemsep=4pt}
+\captionsetup{labelfont={color=muted},textfont={color=muted},font=small,labelsep=colon}
+\setlength{\parindent}{0pt}\setlength{\parskip}{6pt}
+\renewcommand{\arraystretch}{1.45}
+\newcommand{\code}[1]{\leavevmode{\ttfamily\small\color{accent}#1}}
+\newcommand{\hl}[1]{{\color{accent}#1}}
+
+% Dashed rounded frame around a screenshot (placeholder if the file is missing)
+\newcommand{\shot}[3][0.85]{%  [width] {file} {caption}
+  \begin{figure}[h!]\centering
+  \begin{tikzpicture}
+    \node[inner sep=6pt] (img) {\IfFileExists{figures/#2}
+      {\includegraphics[width=#1\linewidth]{figures/#2}}
+      {\begin{tikzpicture}\fill[card] (0,0) rectangle (#1\linewidth,0.5*#1\linewidth);
+        \node[muted] at (0.5*#1\linewidth,0.25*#1\linewidth) {\small figures/#2};\end{tikzpicture}}};
+    \draw[accent!60,dashed,rounded corners=8pt,line width=0.8pt] (img.south west) rectangle (img.north east);
+  \end{tikzpicture}
+  \refstepcounter{figure}\caption*{Figure~\thefigure: #3}
+  \end{figure}}
+
+% Styled table header
+\newcommand{\thead}[2]{\rowcolor{lav}\leavevmode\textbf{\color{navy}#1} & \leavevmode\textbf{\color{navy}#2}\\
+  \arrayrulecolor{accent}\specialrule{1pt}{0pt}{0pt}\arrayrulecolor{grid}}
+
+\begin{document}
+
+% =================== COVER ===================
+\begin{titlepage}
+\begin{tikzpicture}[remember picture,overlay]
+  \fill[navy] (current page.north west) rectangle ([yshift=-4.6cm]current page.north east);
+  \fill[accent] ([yshift=-4.6cm]current page.north west) rectangle ([yshift=-4.75cm]current page.north east);
+  \node[white,font=\LARGE\bfseries] at ([yshift=-2.0cm]current page.north) {University of Tabuk};
+  \node[white!85!accent,font=\normalsize] at ([yshift=-2.9cm]current page.north) {Faculty of Computers and Information Technology};
+\end{tikzpicture}
+
+\vspace*{4.2cm}
+\begin{center}
+  \includegraphics[width=0.55\linewidth]{figures/logo.png}
+
+  \vspace{2.2cm}
+  {\small\bfseries\color{accent}VISUAL PROGRAMMING · PROJECT REPORT}\\[6pt]
+  {\fontsize{30}{36}\selectfont\bfseries\color{navy}RecallFrame}\\[10pt]
+  {\Large\color{accent}Smart Screenshot Search \& Management System}\\[8pt]
+  {\color{accent}\rule{3.2cm}{1.5pt}}
+
+  \vspace{1.4cm}
+  \begin{tikzpicture}
+    \node[fill=card,draw=cardline,rounded corners=10pt,inner xsep=18pt,inner ysep=14pt]{%
+      \renewcommand{\arraystretch}{1.9}
+      \begin{tabular}{@{}p{4cm}l@{}}
+        \textbf{\color{navy}Course Name}     & Visual Programming\\
+        \textbf{\color{navy}Instructor Name} & Dr. Rawan Huwayyan\\
+        \textbf{\color{navy}Student Names}   & 1.Reem Fahad - 441010982\\
+                                             & 2.Aseel Alharbi - 451002535\\
+                                             & 3.Shouq Alharbi - 451000977\\
+                                             & 4.Rose Alrashidi - 451000793\\
+        \textbf{\color{navy}Submission Date} & 29-11-2026\\
+        \textbf{\color{navy}GitHub Repository} & \href{https://github.com/reem-rfa/Recall_Frame}{\color{accent}github.com/reem-rfa/Recall\_Frame}
+      \end{tabular}};
+  \end{tikzpicture}
+
+  \vfill
+  {\color{grid}\rule{0.75\linewidth}{0.4pt}}\\[4pt]
+  {\small\color{muted}Visual C\# · Windows Forms (.NET 8) \quad ·SQL Server Express (SSMS)}
+\end{center}
+\end{titlepage}
+\setcounter{page}{1}
+
+% =================== 1 ===================
+\section{1. Introduction \& Project Idea}
+People take many screenshots every day — receipts, error messages, chat conversations, slides, code — but finding one again later is hard, because a screenshot is just an image file with a meaningless name.
+
+\textbf{RecallFrame} solves this problem. It is a desktop application that:
+\begin{itemize}
+  \item \textbf{Monitors a folder} on the computer and automatically adds every new screenshot to a local library.
+  \item \textbf{Reads the text inside each screenshot} using OCR (Optical Character Recognition, Tesseract engine, English and Arabic).
+  \item Lets the user \textbf{search screenshots by the text inside them}, by title, by tags, or by its AI description.
+  \item Lets the user \textbf{organize} screenshots with tags, collections and favorites, and \textbf{filter} them by capture date.
+  \item Shows \textbf{library statistics} and the status of background OCR jobs.
+  \item Includes a \textbf{Contact Us} form for reporting problems and sending suggestions.
+\end{itemize}
+The whole project was \textbf{built from scratch in Visual C\# Windows Forms}. No ready-made templates or UI frameworks were used: every form, layout and custom control was written by the team. The application supports a \textbf{Light and a Dark theme}.
+
+% =================== 2 ===================
+\section{2. System Overview \& Architecture}
+RecallFrame is organized as one Visual Studio solution with four projects:
+
+{\arrayrulecolor{grid}
+\begin{tabularx}{\linewidth}{|p{0.33\linewidth}|X|}
+\hline
+\thead{Project}{Role}
+\code{RecallFrame.WinForms}    & The user interface (forms, menus, dialogs)\\\hline
+\rowcolor{rowalt}\code{RecallFrame.DataAccess} & \textbf{Class Library} for SQL Server connections, queries and transactions\\\hline
+\code{RecallFrame.Core}        & Shared models and interfaces\\\hline
+\rowcolor{rowalt}\code{RecallFrame.Services}   & Folder monitoring, OCR, search and AI description\\\hline
+\end{tabularx}}
+
+\begin{itemize}
+  \item \textbf{MDI design:} \hl{MainForm} is the MDI parent (\hl{IsMdiContainer = true}). Its \textbf{MenuStrip} (File, Library, Tools, Help) opens every page as a \textbf{child form} inside the main window.
+  \item \textbf{Separate data layer:} the forms never write SQL directly. They call repository classes in \hl{RecallFrame.DataAccess}, which use parameterized queries and \textbf{transactions} where several steps must succeed together.
+\end{itemize}
+
+\newpage
+% =================== 3 ===================
+\section{3. User Interface \& Key Controls}
+The application has 15 forms: the MDI parent MainForm plus 14 child forms/dialogs (Home, Smart Search, Search Results, Screenshot Details, Image Preview, OCR Reader, AI Description, Collections, Favorites, Statistics, Screenshot Sources, Processing Status, Contact Us, and the Date Filter dialog).
+
+{\arrayrulecolor{grid}
+\begin{tabularx}{\linewidth}{|p{0.3\linewidth}|X|}
+\hline
+\thead{Required control}{Where it is used}
+MDI Form + MenuStrip & \code{MainForm}\\\hline
+TextBox & Home search, screenshot title, Contact Us fields\\\hline
+Multiline+TextBox & Contact Us message, OCR text, AI description\\\hline
+RadioButton & Contact Us (message type)\\\hline
+CheckBox & Smart Search fields, Screenshot Sources options, Contact Us agreement\\\hline
+ComboBox & Contact Us priority, screenshot tags, Settings\\\hline
+DateTimePicker & Home date filter (From / To), Contact Us issue date\\\hline
+MaskedTextBox & Contact Us mobile number\\\hline
+DataGridView & Processing Status (OCR jobs)\\\hline
+Buttons & All forms\\\hline
+ErrorProvider & Contact Us validation\\\hline
+\end{tabularx}}
+
+\vspace{1.5cm}
+\shot{home.png}{Home Page}
+
+\newpage
+\shot{date-filter.png}{Date Filter}
+\shot{search_by_description.png}{Search by Image Description (Gemini API)\label{fig:ai-search}}
+
+\shot{search_by_ocr.png}{Search by Extracted Text (OCR) -- English\label{fig:ocr-search}}
+
+\shot{search_by_ocr_arabic.png}{Search by Extracted Text (OCR) -- Arabic\label{fig:ocr-search-ar}}
+
+Smart Search also matches the text found inside each screenshot. When a new image is added, RecallFrame
+runs \textbf{Tesseract OCR} locally, and the extracted text is stored with the screenshot in the database
+(\texttt{OcrText} column). Users can therefore find an image by any word that appears in it, without
+typing a title or tag. OCR supports both \textbf{English and Arabic}: searching for \textbf{listB} returns
+the two lecture slides that mention the \textit{ListBox} control (Figure~\ref{fig:ocr-search}), and
+searching for an Arabic word returns the two images of Arabic text that contain it
+(Figure~\ref{fig:ocr-search-ar}). Each result is marked \textbf{OCR match} with the matching part
+highlighted. OCR runs entirely on the user's computer, so no image is uploaded.
+
+
+
+
+
+
+\shot{screenshot_details.png}{Screenshot Details\label{fig:details}}
+
+The \textbf{Screenshot Details} page shows everything RecallFrame knows about one image: a large
+preview, its capture date, dimensions, file size, source folder, and OCR status. From this page the
+user can enrich the screenshot with searchable information:
+\begin{itemize}
+  \item \textbf{Title}: rename the screenshot and save it.
+  \item \textbf{Tags}: add custom labels (e.g.\ \textit{Travel}, \textit{Lecture}) to group related images.
+  \item \textbf{OCR Reader}: view the text extracted from the image by Tesseract OCR.
+  \item \textbf{AI Description}: generate a natural-language description of the image with the Google Gemini API.
+  \item \textbf{Favorite}: mark the screenshot for quick access from the Favorites page.
+\end{itemize}
+Everything added here (title, tags, OCR text, and AI description) is saved in the database and becomes
+searchable immediately, so the user can later find this image from Smart Search by any of these fields.
+
+\shot{ai_description.png}{AI Description (Gemini API)\label{fig:ai-description}}
+
+The \textbf{AI Description} page generates a searchable description of the image with the
+\textbf{Google Gemini API}, which helps find visual details that OCR cannot read. For privacy, the image is
+sent only after the user ticks the approval box and clicks \textbf{Generate description}. The result
+(in Arabic and English) can be edited or written manually, then saved to the database, where Smart Search
+uses it.
+
+
+
+
+\shot{ocr_reader.png}{OCR Reader\label{fig:ocr-reader}}
+
+The \textbf{OCR Reader} page shows the original screenshot next to the text extracted from it by
+\textbf{Tesseract OCR}. It also shows the OCR status, the detected language, and the
+\textbf{confidence score}, which is how sure the engine is about its reading (95\% for this lecture
+slide). The user can copy the text or click \textbf{Re-run OCR} to process the image again. The
+extracted text is saved to the database and used by Smart Search.
+
+\shot{collections.png}{Collections\label{fig:collections}}
+
+The \textbf{Collections} page lets users organize screenshots into custom groups, like personal
+albums (e.g.\ \textit{Cloud images}). Collections do not move or copy the files: the original
+screenshots stay in their monitored folder.
+
+
+\shot{statistics.png}{Statistics\label{fig:statistics}}
+
+
+
+
+
+The \textbf{Statistics} page gives a quick summary of the library: total screenshots, how many are
+searchable with OCR, favorites, and collections. It also shows the processing status (completed,
+pending, failed, and with AI descriptions) and storage usage. All statistics are calculated locally
+from the database.
+
+
+\shot{processing_status.png}{Processing Status\label{fig:processing-status}}
+
+The \textbf{Processing Status} page tracks the OCR jobs for each screenshot (pending, completed, or
+failed) and refreshes automatically every 2 seconds. The user can view the jobs of the
+\textbf{current folder} only or of \textbf{all monitored folders}, and can open any screenshot or
+retry a failed job.
+
+
+
+
+
+
+
+
+\shot{favorites.png}{Favorites\label{fig:favorites}}
+
+The \textbf{Favorites} page shows the screenshots the user marked with the star for quick access,
+with the most recently added first.
+% =================== 4 ===================
+\section{4. SQL Server Database (SSMS) \& CRUD Operations}
+The database \hl{RecallFrameDb} runs on \textbf{SQL Server Express} and is managed with \textbf{SQL Server Management Studio (SSMS)}. It is created by the SQL scripts in the \hl{Database/} folder.
+
+\textbf{Main tables and relationships:}
+\begin{itemize}\small
+  \item \hl{ScreenshotSources $\rightarrow$ Screenshots} (one folder has many screenshots)
+  \item \hl{Screenshots $\rightarrow$ ProcessingJobs} (OCR jobs for each screenshot)
+  \item \code{Screenshots $\leftrightarrow$ Tags} through \code{ScreenshotTags} (many-to-many)
+  \item \code{Screenshots $\leftrightarrow$ Collections} through \code{CollectionScreenshots} (many-to-many)
+  \item \hl{ContactMessages} stores messages from the Contact Us form
+\end{itemize}
+Every table has a \textbf{primary key}, and the relations are enforced with \textbf{foreign keys}.
+
+\textbf{CRUD operations in the forms:}
+
+{\arrayrulecolor{grid}\small
+\begin{tabularx}{\linewidth}{|p{0.2\linewidth}|X|}
+\hline
+\thead{Operation}{Example}
+\leavevmode\textbf{Select} & Show the screenshot gallery, search results and collections\\\hline
+\rowcolor{rowalt}\leavevmode\textbf{Insert} & Create a collection, add a tag, send a Contact Us message\\\hline
+\leavevmode\textbf{Update} & Rename a collection, edit a screenshot title, mark a favorite\\\hline
+\rowcolor{rowalt}\leavevmode\textbf{Delete} & Delete a collection, remove a screenshot from a collection, remove a tag\\\hline
+\end{tabularx}}
+
+
+
+
+
+
+\newpage
+\shot{ssms-tables.png}{SQL Server Management Studio (SSMS) Tables}
+
+% =================== 5 ===================
+\section{5. Contact Us \& Input Validation}
+The Contact Us form opens from \textbf{Help $\rightarrow$ Contact Us ..} and saves each message to SQL Server. It checks every input before saving:
+\begin{itemize}
+  \item \textbf{Required fields:} name, email, mobile number, message type, subject and message must be filled.
+  \item \textbf{Email validation:} the email must have a valid format, for example \hl{name@example.com}.
+\end{itemize}
+
+\newpage
+\shot{contact-us.png}{Contact Us Form \& Validation}
+\begin{itemize}
+  \item \textbf{Name format:} only Arabic or English letters and spaces are accepted (other keys are blocked while typing).
+  \item \textbf{Mobile number:} a \textbf{MaskedTextBox} with the pattern \hl{+966 00 000 0000}; the number must be complete and start with 5.
+  \item \textbf{Length limits:} subject 5–150 characters, message 20–2000 characters, with a live character counter.
+  \item \textbf{Placeholder text} shows the user an example of what to type in each field.
+  \item \textbf{ErrorProvider} shows a red icon next to each wrong field, and a message lists all the errors together.
+  \item \textbf{Agreement:} the Send button is enabled only after the user ticks the agreement box.
+  \item \textbf{Success:} a short notification confirms that the message was sent.
+\end{itemize}
+
+% =================== 6 ===================
+\section{6. Conclusion}
+RecallFrame meets all the requirements of the Visual C\# project. It was built from scratch in Windows Forms, uses an MDI form with a MenuStrip and many child forms, and includes all the required controls. Its data is stored in a SQL Server database with related tables, accessed through a separate Class Library, with full Select, Insert, Update and Delete operations. The Contact Us form applies clear input validation.
+
+Beyond the requirements, RecallFrame offers useful real-world features: automatic folder monitoring, Arabic and English OCR, searching the text inside images, AI descriptions, and a Light/Dark theme.
+
+\vspace{0.6cm}
+\begin{tikzpicture}
+  \node[fill=card,draw=cardline,rounded corners=8pt,inner sep=12pt,text width=0.92\linewidth]{%
+    \textbf{\color{navy}Source Code (GitHub):}\quad
+    \href{https://github.com/reem-rfa/Recall_Frame}{\color{accent}\ttfamily https://github.com/reem-rfa/Recall\_Frame}};
+\end{tikzpicture}
+
+\end{document}

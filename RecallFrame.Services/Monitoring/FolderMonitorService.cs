@@ -67,6 +67,7 @@ public sealed class FolderMonitorService : IAsyncDisposable
 
             watcher.Created += OnFileChanged;
             watcher.Changed += OnFileChanged;
+            watcher.Deleted += OnFileDeleted;
             watcher.Renamed += OnFileRenamed;
             watcher.Error += OnWatcherError;
 
@@ -126,8 +127,88 @@ public sealed class FolderMonitorService : IAsyncDisposable
                 if (!SupportedExtensions.Contains(Path.GetExtension(path))) continue;
                 await RegisterIfReadyAsync(path, source, cancellationToken).ConfigureAwait(false);
             }
+            // Reconcile deletions ONLY for this source, never for a previous folder.
+            // A missing/unavailable root must never trigger mass deletion.
+            await DeleteMissingFromSourceAsync(source, cancellationToken).ConfigureAwait(false);
         }
         finally { _scanGate.Release(); }
+    }
+
+    /// <summary>
+    /// Remove records for files confirmed missing inside the currently scanned source.
+    /// The SQL schema cascades ProcessingJobs, ScreenshotTags and
+    /// CollectionScreenshots; OCR, AI and favorite fields live in Screenshots.
+    /// Old sources are NEVER scanned when the active source changes.
+    /// </summary>
+    private async Task DeleteMissingFromSourceAsync(ScreenshotSource source, CancellationToken token)
+    {
+        string root = Path.GetFullPath(source.FolderPath);
+        if (!Directory.Exists(root)) return;
+
+        // Verify that the root can actually be enumerated (File.Exists alone is
+        // false for both missing and inaccessible files).
+        if (!CanReadDirectory(root)) return;
+
+        var records = await _screenshots.GetFilePathsBySourceAsync(source.SourceId)
+            .ConfigureAwait(false);
+        foreach (var (id, savedPath) in records)
+        {
+            token.ThrowIfCancellationRequested();
+            if (!BelongsToScan(savedPath, root, source.IncludeSubfolders)) continue;
+            if (File.Exists(savedPath)) continue;
+
+            // Debounce delete/rename bursts and temporary atomic file replacements.
+            await Task.Delay(600, token).ConfigureAwait(false);
+            if (!Directory.Exists(root) || !CanReadDirectory(root)) return;
+            if (!IsConfirmedMissing(savedPath)) continue;
+
+            // If OCR is running, its follow-up status write may fail harmlessly;
+            // it must not restore a deleted screenshot.
+            await _screenshots.DeleteAsync(id).ConfigureAwait(false);
+            lock (_stateLock) _seenInThisSession.Remove(Path.GetFullPath(savedPath));
+        }
+    }
+
+    private static bool BelongsToScan(string filePath, string root, bool includeSubfolders)
+    {
+        string relative = Path.GetRelativePath(root, Path.GetFullPath(filePath));
+        if (Path.IsPathRooted(relative) || relative == ".." ||
+            relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal) ||
+            relative.StartsWith(".." + Path.AltDirectorySeparatorChar, StringComparison.Ordinal))
+            return false;
+        return includeSubfolders || Path.GetDirectoryName(relative) is null or "";
+    }
+
+    private static bool CanReadDirectory(string directory)
+    {
+        try
+        {
+            using var iterator = Directory.EnumerateFileSystemEntries(directory).GetEnumerator();
+            iterator.MoveNext();
+            return true;
+        }
+        catch (IOException) { return false; }
+        catch (UnauthorizedAccessException) { return false; }
+    }
+
+    private static bool IsConfirmedMissing(string path)
+    {
+        if (File.Exists(path)) return false;
+        string? parent = Path.GetDirectoryName(path);
+        if (parent is null) return false;
+        // Never interpret an inaccessible/missing subfolder as permission to
+        // purge all of its screenshots; handle individual file deletion only.
+        if (!Directory.Exists(parent)) return false;
+        // Enumerating the exact parent distinguishes an absent file from a
+        // file hidden by File.Exists due to access/IO errors.
+        try
+        {
+            return !Directory.EnumerateFiles(parent, "*", SearchOption.TopDirectoryOnly)
+                .Any(p => string.Equals(Path.GetFullPath(p), Path.GetFullPath(path),
+                    StringComparison.OrdinalIgnoreCase));
+        }
+        catch (IOException) { return false; }
+        catch (UnauthorizedAccessException) { return false; }
     }
 
     private async Task RegisterIfReadyAsync(string path, ScreenshotSource source, CancellationToken token)
@@ -223,6 +304,7 @@ public sealed class FolderMonitorService : IAsyncDisposable
     }
 
     private void OnFileChanged(object sender, FileSystemEventArgs e) => ScheduleScan();
+    private void OnFileDeleted(object sender, FileSystemEventArgs e) => ScheduleScan();
     private void OnFileRenamed(object sender, RenamedEventArgs e) => ScheduleScan();
     private void OnWatcherError(object sender, ErrorEventArgs e)
     {
@@ -277,6 +359,7 @@ public sealed class FolderMonitorService : IAsyncDisposable
             watcher.EnableRaisingEvents = false;
             watcher.Created -= OnFileChanged;
             watcher.Changed -= OnFileChanged;
+            watcher.Deleted -= OnFileDeleted;
             watcher.Renamed -= OnFileRenamed;
             watcher.Error -= OnWatcherError;
             watcher.Dispose();

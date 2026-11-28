@@ -68,16 +68,30 @@ public sealed class TesseractOcrService : IOcrService
                     EngineMode.Default);
 
                 using var image = Pix.LoadFromMemory(imageBytes);
-                using var page = engine.Process(image);
-
+                var result = ReadPage(engine, image, engine.DefaultPageSegMode);
                 cancellationToken.ThrowIfCancellationRequested();
 
-                return new OcrResult
+                // Short labels and isolated lines in screenshots can be missed
+                // by automatic page layout detection.
+                if (result.Text.Length == 0)
                 {
-                    Text = (page.GetText() ?? string.Empty).Trim(),
-                    Confidence = page.GetMeanConfidence(),
-                    ErrorMessage = null
-                };
+                    result = ReadPage(engine, image, PageSegMode.SparseText);
+                    cancellationToken.ThrowIfCancellationRequested();
+                }
+
+                // A wide, short crop can be a single line whose connected
+                // characters were skipped by the layout-based passes.
+                if (result.Text.Length == 0 && image.Width >= 5L * image.Height)
+                {
+                    var line = ReadPage(engine, image, PageSegMode.RawLine);
+                    // RawLine can hallucinate a single glyph on a blank strip.
+                    if (line.Text.Count(char.IsLetterOrDigit) >= 2)
+                        result = line;
+
+                    cancellationToken.ThrowIfCancellationRequested();
+                }
+
+                return result;
             }, cancellationToken);
         }
         catch (OperationCanceledException)
@@ -88,6 +102,16 @@ public sealed class TesseractOcrService : IOcrService
         {
             return Failed($"OCR failed: {ex.Message}");
         }
+    }
+
+    private static OcrResult ReadPage(TesseractEngine engine, Pix image, PageSegMode mode)
+    {
+        using var page = engine.Process(image, mode);
+        return new OcrResult
+        {
+            Text = (page.GetText() ?? string.Empty).Trim(),
+            Confidence = page.GetMeanConfidence()
+        };
     }
 
     private static OcrResult Failed(string message) => new()

@@ -23,5 +23,6 @@ public interface IProcessingJobRepository
         DateTime completedAt,
         string errorMessage);
 
+    // Reset the failed job and its screenshot status together before the job can be claimed.
     Task ResetForRetryAsync(int jobId);
 }

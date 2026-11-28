@@ -1,7 +1,7 @@
-using System.Configuration;
 using System.Data;
 using System.Text;
 using Microsoft.Data.SqlClient;
+using RecallFrame.DataAccess.Database;
 using RecallFrame.Core.DTOs;
 using RecallFrame.Core.Enums;
 using RecallFrame.Core.Interfaces;
@@ -15,8 +15,7 @@ public class SearchRepository : ISearchRepository
     public SearchRepository(string? connectionString = null)
     {
         _connectionString = connectionString
-            ?? ConfigurationManager.ConnectionStrings["RecallFrameDatabase"]?.ConnectionString
-            ?? "Server=(localdb)\\MSSQLLocalDB;Database=RecallFrameDb;Trusted_Connection=True;TrustServerCertificate=True;";
+            ?? SqlConnectionFactory.ConnectionString;
     }
 
     public async Task<IReadOnlyList<SearchResultDto>> SearchAsync(SearchCriteria criteria)
@@ -94,6 +93,26 @@ public class SearchRepository : ISearchRepository
             WHERE ");
 
         sqlBuilder.AppendLine("(" + string.Join(" OR ", whereClauses) + ")");
+        if (criteria.SourceId.HasValue)
+        {
+            // Include older source IDs whose images belong to the active path.
+            sqlBuilder.AppendLine(@"AND EXISTS (
+                SELECT 1
+                FROM dbo.ScreenshotSources activeSource
+                CROSS APPLY (
+                    SELECT CASE
+                        WHEN RIGHT(RTRIM(activeSource.FolderPath), 1) = N'\'
+                            THEN RTRIM(activeSource.FolderPath)
+                        ELSE RTRIM(activeSource.FolderPath) + N'\'
+                    END AS FolderPrefix
+                ) activeFolder
+                WHERE activeSource.SourceId = @SourceId
+                  AND LEFT(s.FilePath, LEN(activeFolder.FolderPrefix)) = activeFolder.FolderPrefix
+                  AND (activeSource.IncludeSubfolders = 1
+                       OR CHARINDEX(N'\', SUBSTRING(s.FilePath,
+                           LEN(activeFolder.FolderPrefix) + 1, 4000)) = 0)
+            )");
+        }
         sqlBuilder.AppendLine("ORDER BY s.CapturedAt DESC, s.ScreenshotId DESC;");
 
         await using var connection = new SqlConnection(_connectionString);
@@ -101,6 +120,8 @@ public class SearchRepository : ISearchRepository
 
         await using var command = new SqlCommand(sqlBuilder.ToString(), connection);
         command.Parameters.Add(new SqlParameter("@pattern", SqlDbType.NVarChar) { Value = searchPattern });
+        if (criteria.SourceId.HasValue)
+            command.Parameters.Add("@SourceId", SqlDbType.Int).Value = criteria.SourceId.Value;
 
         await using var reader = await command.ExecuteReaderAsync();
         while (await reader.ReadAsync())
@@ -112,6 +133,9 @@ public class SearchRepository : ISearchRepository
             var aiDesc = reader.IsDBNull(4) ? null : reader.GetString(4);
             var capturedAt = reader.GetDateTime(5);
             var tagsList = reader.IsDBNull(6) ? null : reader.GetString(6);
+
+            if (!File.Exists(filePath))
+                continue;
 
             var (matchedField, snippet) = DetermineMatchAndSnippet(
                 trimmedQuery,
@@ -143,6 +167,18 @@ public class SearchRepository : ISearchRepository
         string? aiDesc,
         string? tagsList)
     {
+        // When OCR and Title are both selected and both match, show the OCR
+        // excerpt instead of repeating the title under the title. The result
+        // view highlights the same query in the title independently.
+        if (fields.Contains(SearchField.Title) && fields.Contains(SearchField.OcrText) &&
+            title.Contains(query, StringComparison.OrdinalIgnoreCase) &&
+            !string.IsNullOrEmpty(ocrText))
+        {
+            var bothIndex = ocrText.IndexOf(query, StringComparison.OrdinalIgnoreCase);
+            if (bothIndex >= 0)
+                return (SearchField.OcrText, ExtractSnippet(ocrText, bothIndex, query.Length));
+        }
+
         // 1. Title match
         if (fields.Contains(SearchField.Title) && title.Contains(query, StringComparison.OrdinalIgnoreCase))
         {

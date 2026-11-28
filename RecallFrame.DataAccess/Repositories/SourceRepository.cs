@@ -7,7 +7,9 @@ using RecallFrame.DataAccess.Database;
 namespace RecallFrame.DataAccess.Repositories;
 
 /// <summary>
-/// Stores the single configured screenshot folder in dbo.ScreenshotSources.
+/// Stores screenshot folder configurations in dbo.ScreenshotSources.
+/// GetCurrentAsync returns only an active source; inactive historical rows
+/// remain for screenshot foreign-key references.
 /// Does not start/stop FileSystemWatcher; that belongs to the monitoring service.
 /// </summary>
 public sealed class SourceRepository : ISourceRepository
@@ -17,6 +19,7 @@ public sealed class SourceRepository : ISourceRepository
         const string sql = @"
 SELECT TOP (1) SourceId, FolderPath, MonitorEnabled, IncludeSubfolders
 FROM dbo.ScreenshotSources
+WHERE MonitorEnabled = 1
 ORDER BY SourceId DESC;";
 
         await using var connection = SqlConnectionFactory.CreateConnection();

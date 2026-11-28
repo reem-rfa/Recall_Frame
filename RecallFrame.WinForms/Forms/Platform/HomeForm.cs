@@ -86,6 +86,17 @@ public sealed class HomeForm : Form
     private readonly Button processingButton =
         MakeButton("View processing", false);
 
+    // Date range filter (CapturedAt): icon opens DateFilterDialog.
+    private readonly FilterIconButton dateFilterButton = new()
+    {
+        Name = "HomeDateFilterButton"
+    };
+
+    // Null = no limit on that side. Both null = no date filter.
+    private DateTime? appliedFrom;
+    private DateTime? appliedTo;
+    private bool DateFilterActive => appliedFrom.HasValue || appliedTo.HasValue;
+
     private readonly List<Panel> cards = new();
 
     private IReadOnlyList<ScreenshotItem> recentItems =
@@ -140,7 +151,8 @@ public sealed class HomeForm : Form
             searchBar,
             syncButton,
             sourcesButton,
-            processingButton
+            processingButton,
+            dateFilterButton
         })
         {
             content.Controls.Add(control);
@@ -176,6 +188,8 @@ public sealed class HomeForm : Form
 
         processingButton.Click += (_, _) =>
             openProcessing();
+
+        dateFilterButton.Click += (_, _) => OpenDateFilterDialog();
 
         filter.TextChanged += (_, _) =>
             DrawCards();
@@ -311,6 +325,39 @@ public sealed class HomeForm : Form
             primary ? 0 : 1;
 
         return button;
+    }
+
+    // Whole days on CapturedAt: From 00:00:00 up to (but excluding) the day after To.
+    private bool InDateRange(ScreenshotItem item)
+    {
+        if (appliedFrom is DateTime from && item.CapturedAt < from)
+            return false;
+        if (appliedTo is DateTime to && item.CapturedAt >= to.AddDays(1))
+            return false;
+        return true;
+    }
+
+    private void OpenDateFilterDialog()
+    {
+        using var dialog = new DateFilterDialog(appliedFrom, appliedTo);
+        if (dialog.ShowDialog(FindForm()?.MdiParent ?? FindForm()) != DialogResult.OK)
+            return; // Cancel keeps the current filter.
+
+        appliedFrom = dialog.DateFrom;
+        appliedTo = dialog.DateTo;
+        UpdateDateFilterButton();
+        DrawCards();
+    }
+
+    private void UpdateDateFilterButton()
+    {
+        const string format = "yyyy-MM-dd";
+        string F(DateTime d) => d.ToString(format, CultureInfo.InvariantCulture);
+        dateFilterButton.Active = DateFilterActive;
+        dateFilterButton.ToolTipText = !DateFilterActive ? "Filter by date"
+            : appliedFrom is DateTime f && appliedTo is DateTime t ? $"Captured {F(f)} → {F(t)}"
+            : appliedFrom is DateTime onlyFrom ? $"Captured from {F(onlyFrom)}"
+            : $"Captured until {F(appliedTo!.Value)}";
     }
 
     private async Task RefreshAsync()
@@ -452,6 +499,7 @@ public sealed class HomeForm : Form
         string query = filter.Text.Trim();
 
         var visible = recentItems
+            .Where(InDateRange)
             .Where(item =>
                 string.IsNullOrEmpty(query) ||
                 item.FileName.Contains(
@@ -463,8 +511,12 @@ public sealed class HomeForm : Form
             .ToList();
 
         recentInfo.Text = visible.Count == 0
-            ? "No matching screenshots"
-            : $"{visible.Count} screenshot(s)";
+            ? DateFilterActive
+                ? "0 screenshots captured in the selected dates"
+                : "No matching screenshots"
+            : DateFilterActive
+                ? $"{visible.Count} screenshot(s) captured in the selected dates"
+                : $"{visible.Count} screenshot(s)";
 
         foreach (ScreenshotItem item in visible)
         {
@@ -508,8 +560,9 @@ public sealed class HomeForm : Form
 
             name.AutoEllipsis = true;
 
+            // Show the same date the filter uses (CapturedAt), not the import time.
             Label date = MakeLabel(
-                item.AddedAt.ToString(
+                "Captured " + item.CapturedAt.ToString(
                     "yyyy-MM-dd HH:mm",
                     CultureInfo.InvariantCulture),
                 9F);
@@ -675,9 +728,17 @@ public sealed class HomeForm : Form
             processingButton.BringToFront();
 
             int recentHeight = Math.Max(Px(30), recentHeading.Font.Height + Px(6));
-            recentHeading.SetBounds(0, banner.Bottom + Px(16), width, recentHeight);
             int infoHeight = Math.Max(Px(22), recentInfo.Font.Height + Px(4));
-            recentInfo.SetBounds(0, recentHeading.Bottom, width, infoHeight);
+            int headerTop = banner.Bottom + Px(16);
+
+            // Filter icon: far right of the "Screenshots" header, centred on title + subtitle.
+            int iconSize = Px(32);
+            dateFilterButton.SetBounds(width - iconSize,
+                headerTop + (recentHeight + infoHeight - iconSize) / 2, iconSize, iconSize);
+
+            int headerTextWidth = Math.Max(1, dateFilterButton.Left - Px(12));
+            recentHeading.SetBounds(0, headerTop, headerTextWidth, recentHeight);
+            recentInfo.SetBounds(0, recentHeading.Bottom, headerTextWidth, infoHeight);
             int galleryTop = recentInfo.Bottom + Px(12);
 
             int cardGap = Px(16);

@@ -20,8 +20,7 @@ namespace RecallFrame.WinForms.Forms.Platform
         private Panel brandingPanel;
         private Panel navigationPanel;
         private Panel sidebarFooterPanel;
-        private Label logoLabel;
-        private Label taglineLabel;
+        private RecallFrame.WinForms.Controls.RecallFrameLogoView brandLogo;
         private Label librarySectionLabel;
         private Button homeButton;
         private Button searchButton;
@@ -62,8 +61,7 @@ namespace RecallFrame.WinForms.Forms.Platform
             brandingPanel = new Panel();
             navigationPanel = new Panel();
             sidebarFooterPanel = new Panel();
-            logoLabel = new Label();
-            taglineLabel = new Label();
+            brandLogo = new RecallFrame.WinForms.Controls.RecallFrameLogoView();
             librarySectionLabel = new Label();
             homeButton = new Button { Name = "homeButton" };
             searchButton = new Button { Name = "searchButton" };
@@ -116,18 +114,8 @@ namespace RecallFrame.WinForms.Forms.Platform
             brandingPanel.Dock = DockStyle.None;
             brandingPanel.Margin = new Padding(0);
             brandingPanel.Padding = Padding.Empty;
-            brandingPanel.Controls.Add(taglineLabel);
-            brandingPanel.Controls.Add(logoLabel);
-            logoLabel.AutoSize = false;
-            logoLabel.Font = new Font("Segoe UI", 14F, FontStyle.Bold);
-            logoLabel.ForeColor = Color.FromArgb(36, 76, 128);
-            logoLabel.Location = new Point(8, 5);
-            logoLabel.Text = "RecallFrame";
-            taglineLabel.AutoSize = false;
-            taglineLabel.Font = new Font("Segoe UI", 8F);
-            taglineLabel.ForeColor = Color.FromArgb(111, 126, 145);
-            taglineLabel.Location = new Point(9, 34);
-            taglineLabel.Text = "Smart Screenshot Search";
+            brandingPanel.Controls.Add(brandLogo);
+            brandLogo.Name = "brandLogo";
 
             navigationPanel.Dock = DockStyle.None;
             navigationPanel.Padding = Padding.Empty;
@@ -218,7 +206,7 @@ namespace RecallFrame.WinForms.Forms.Platform
             button.UseVisualStyleBackColor = false;
         }
         private void SidebarSplitter_SplitterMoving(
-      object? sender,
+      object sender,
       SplitterEventArgs e)
         {
             int minimumWidth = (int)Math.Round(

@@ -25,6 +25,9 @@ public partial class ScreenshotDetailsForm : Form
     private bool _tagsAvailable;  // الوسوم متاحة وتحمّلت
     private bool _isFavorite;
 
+    // Set by the navigation service so Back returns to the page that opened Details.
+    public Action? BackAction { get; set; }
+
     // يحتاجه Visual Studio Designer فقط ليعرض الفورم. لا تستخدمينه بالكود.
     public ScreenshotDetailsForm()
     {
@@ -54,8 +57,6 @@ public partial class ScreenshotDetailsForm : Form
         ApplyState();
         if (_screenshots is null) return; // وضع الـDesigner
 
-        // Back navigation requires coordination with the navigation owner.
-        toolTip1.SetToolTip(btnBack, "Return to Home.");
 
         try
         {
@@ -382,7 +383,7 @@ public partial class ScreenshotDetailsForm : Form
         txtTitle.Enabled = btnSaveTitle.Enabled = btnFavorite.Enabled = ready;
         btnOpenOcr.Enabled = btnAiDescription.Enabled = ready;
         lnkAddTag.Enabled = ready && _tagsAvailable;
-        btnBack.Enabled = _navigation is not null; // Home is available through the shared navigation service.
+        btnBack.Enabled = BackAction is not null || _navigation is not null;
     }
 
     private void ShowFeedback(string text, bool error = false)
@@ -452,7 +453,13 @@ public partial class ScreenshotDetailsForm : Form
 
     private void btnBack_Click(object sender, EventArgs e)
     {
-        // Reuse MainForm's navigation service so Home is activated instead of duplicated.
+        if (BackAction is not null)
+        {
+            BackAction();
+            return;
+        }
+
+        // Safe fallback if the original page is no longer available.
         _navigation?.OpenHome();
     }
 }

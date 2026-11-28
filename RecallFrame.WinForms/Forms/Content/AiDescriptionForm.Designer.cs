@@ -2,7 +2,7 @@ namespace RecallFrame.WinForms.Forms.Content
 {
     partial class AiDescriptionForm
     {
-        private System.ComponentModel.IContainer? components = null;
+        private System.ComponentModel.IContainer components = null;
 
         protected override void Dispose(bool disposing)
         {
@@ -119,7 +119,7 @@ namespace RecallFrame.WinForms.Forms.Content
             layoutHeader.SetRowSpan(btnBack, 2);
             btnBack.Size = new Size(36, 36);
             btnBack.TabIndex = 0;
-            btnBack.Text = "←";
+            btnBack.AccessibleName = "Back to Screenshot Details";
             btnBack.UseVisualStyleBackColor = false;
             btnBack.Click += btnBack_Click;
             // 

@@ -139,17 +139,17 @@ public sealed class OcrProcessingWorker
                     return;
                 }
 
-                await _jobs.MarkFailedAsync(
-                    job.JobId,
-                    DateTime.Now,
-                    ex.Message);
-
                 if (current is not null)
                 {
                     await _screenshots.SetOcrStatusAsync(
                         job.ScreenshotId,
                         OcrStatus.Failed);
                 }
+
+                await _jobs.MarkFailedAsync(
+                    job.JobId,
+                    DateTime.Now,
+                    ex.Message);
             }
             catch (Exception updateEx)
             {

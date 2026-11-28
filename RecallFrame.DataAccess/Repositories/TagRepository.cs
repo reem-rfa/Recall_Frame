@@ -66,9 +66,9 @@ public class TagRepository : ITagRepository
         // التحقق من الاسم
         name = (name ?? "").Trim();
         if (name == "")
-            throw new ArgumentException("اسم الوسم لا يمكن أن يكون فارغًا.");
+            throw new ArgumentException("Tag name cannot be empty.");
         if (name.Length > 50)
-            throw new ArgumentException("اسم الوسم يجب ألا يزيد عن 50 حرفًا.");
+            throw new ArgumentException("Tag name must be 50 characters or fewer.");
 
         await using var conn = SqlConnectionFactory.CreateConnection();
         await conn.OpenAsync();

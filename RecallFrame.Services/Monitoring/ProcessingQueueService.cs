@@ -81,8 +81,6 @@ public sealed class ProcessingQueueService : IProcessingQueueService
                 throw new InvalidOperationException("This screenshot already has an active job.");
 
             await _jobs.ResetForRetryAsync(jobId).ConfigureAwait(false);
-            await _screenshots.SetOcrStatusAsync(job.ScreenshotId, OcrStatus.Pending)
-                .ConfigureAwait(false);
         }
         finally
         {

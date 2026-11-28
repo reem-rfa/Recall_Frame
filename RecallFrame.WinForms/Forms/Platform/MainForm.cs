@@ -1,11 +1,13 @@
 
 using RecallFrame.WinForms.Navigation;
+using RecallFrame.WinForms.Controls;
 
 namespace RecallFrame.WinForms.Forms.Platform;
 
 public partial class MainForm : Form
 {
     private readonly MdiNavigationService navigationService;
+    internal AutoDescriptionWorker AutoDescriptions { get; } = new();
 
     private MdiClient? mdiSurface;
     private bool arrangingWorkspace;
@@ -25,6 +27,12 @@ public partial class MainForm : Form
 
         navigationService = new MdiNavigationService(this);
         WireNavigationButtons();
+
+        // Build the accessible File | Library | Tools | Help menu.
+        ConfigureRecallFrameMenu();
+
+        // Restore saved Light/Dark preference and apply the visual theme.
+        InitializeRecallFrameAppearance();
 
         MdiChildActivate += (_, _) => SyncActiveMdiPage();
         Resize += (_, _) => LayoutWorkspaceArea();
@@ -60,17 +68,11 @@ public partial class MainForm : Form
             width,
             footerHeight);
 
-        logoLabel.SetBounds(
-            ScalePx(18),
-            ScalePx(15),
-            Math.Max(0, width - ScalePx(30)),
-            ScalePx(33));
-
-        taglineLabel.SetBounds(
-            ScalePx(18),
-            ScalePx(47),
-            Math.Max(0, width - ScalePx(30)),
-            ScalePx(21));
+        brandLogo.SetBounds(
+            ScalePx(14),
+            ScalePx(14),
+            Math.Max(0, width - ScalePx(28)),
+            ScalePx(62));
 
         librarySectionLabel.SetBounds(
             ScalePx(19),
@@ -218,10 +220,12 @@ public partial class MainForm : Form
                 searchButton,
                 navigationService.OpenSmartSearch);
 
+        // Sidebar AI Tools opens AI Description for a selected screenshot.
+        // Processing Status remains available through Home and the Window menu.
         processingButton.Click += (_, _) =>
             NavigateFrom(
                 processingButton,
-                navigationService.OpenProcessingStatus);
+                navigationService.OpenAiTools);
 
         collectionsButton.Click += (_, _) =>
             NavigateFrom(
@@ -262,15 +266,13 @@ public partial class MainForm : Form
             statisticsButton
         })
         {
-            button.BackColor =
-                button == activeButton
-                    ? Color.FromArgb(229, 239, 252)
-                    : Color.Transparent;
+            button.BackColor = button == activeButton
+                ? (IsDarkAppearance ? RecallPalette.NightSelection : RecallPalette.Selection)
+                : Color.Transparent;
 
-            button.ForeColor =
-                button == activeButton
-                    ? Color.FromArgb(45, 103, 176)
-                    : Color.FromArgb(70, 83, 101);
+            button.ForeColor = button == activeButton
+                ? (IsDarkAppearance ? RecallPalette.NightAccentText : RecallPalette.AccentText)
+                : (IsDarkAppearance ? RecallPalette.NightText : RecallPalette.Body);
 
             button.Font = new Font(
                 "Segoe UI",
@@ -283,6 +285,10 @@ public partial class MainForm : Form
 
     private void ShowSettingsPendingMessage()
     {
+        Rectangle workArea = Screen.FromControl(this).WorkingArea;
+        var clientSize = new Size(
+            Math.Min(ScalePx(460), workArea.Width - ScalePx(24)),
+            Math.Min(ScalePx(360), workArea.Height - ScalePx(48)));
         using Form settings = new()
         {
             Text = "RecallFrame Settings",
@@ -291,177 +297,191 @@ public partial class MainForm : Form
             MaximizeBox = false,
             MinimizeBox = false,
             ShowInTaskbar = false,
-            AutoScaleMode = AutoScaleMode.Font,
+            AutoScaleMode = AutoScaleMode.None,
             Font = new Font("Segoe UI", 10F),
-            ClientSize = new Size(440, 265),
-            MinimumSize = new Size(460, 305),
-            BackColor = Color.FromArgb(245, 247, 250)
+            ClientSize = clientSize
         };
 
+        Panel viewport = new() { Dock = DockStyle.Fill, AutoScroll = true };
         TableLayoutPanel layout = new()
         {
-            Dock = DockStyle.Fill,
-            Padding = new Padding(24, 18, 24, 16),
+            Dock = DockStyle.Top,
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            Padding = new Padding(ScalePx(24), ScalePx(18), ScalePx(24), ScalePx(16)),
             ColumnCount = 1,
-            RowCount = 5,
-            BackColor = Color.Transparent
+            RowCount = 8
         };
-
-        layout.ColumnStyles.Add(
-            new ColumnStyle(SizeType.Percent, 100F));
-
-        layout.RowStyles.Add(
-            new RowStyle(SizeType.Absolute, 45F));
-
-        layout.RowStyles.Add(
-            new RowStyle(SizeType.Absolute, 32F));
-
-        layout.RowStyles.Add(
-            new RowStyle(SizeType.Absolute, 48F));
-
-        layout.RowStyles.Add(
-            new RowStyle(SizeType.Percent, 100F));
-
-        layout.RowStyles.Add(
-            new RowStyle(SizeType.Absolute, 46F));
+        layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+        for (int i = 0; i < layout.RowCount; i++)
+            layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
 
         Label title = new()
         {
             Text = "Appearance Settings",
             Dock = DockStyle.Fill,
+            AutoSize = true,
+            Margin = new Padding(0, 0, 0, ScalePx(12)),
             TextAlign = ContentAlignment.MiddleLeft,
-            AutoEllipsis = true,
-            Font = new Font(
-                "Segoe UI",
-                14F,
-                FontStyle.Bold),
-            ForeColor = Color.FromArgb(34, 54, 77)
+            Font = new Font("Segoe UI", 14F, FontStyle.Bold)
         };
-
         Label fontLabel = new()
         {
             Text = "Navigation font size",
             Dock = DockStyle.Fill,
-            TextAlign = ContentAlignment.MiddleLeft,
-            ForeColor = Color.FromArgb(70, 83, 101)
+            AutoSize = true,
+            Margin = new Padding(0, 0, 0, ScalePx(4)),
+            TextAlign = ContentAlignment.MiddleLeft
         };
-
         ComboBox fontSizeCombo = new()
         {
             Dock = DockStyle.Fill,
             DropDownStyle = ComboBoxStyle.DropDownList,
-            Margin = new Padding(0, 3, 0, 7)
+            Margin = new Padding(0, 0, 0, ScalePx(12))
+        };
+        fontSizeCombo.Items.AddRange(new object[] { "Small", "Normal", "Large" });
+        fontSizeCombo.SelectedIndex = navigationFontSize switch
+        {
+            <= 8.5F => 0,
+            >= 11F => 2,
+            _ => 1
         };
 
-        fontSizeCombo.Items.AddRange(
-            new object[]
-            {
-                "Small",
-                "Normal",
-                "Large"
-            });
-
-        fontSizeCombo.SelectedIndex =
-            navigationFontSize switch
-            {
-                <= 8.5F => 0,
-                >= 11F => 2,
-                _ => 1
-            };
+        Label themeLabel = new()
+        {
+            Text = "Appearance",
+            Dock = DockStyle.Fill,
+            AutoSize = true,
+            Margin = new Padding(0, 0, 0, ScalePx(4)),
+            TextAlign = ContentAlignment.MiddleLeft
+        };
+        ComboBox themeCombo = new()
+        {
+            Dock = DockStyle.Fill,
+            DropDownStyle = ComboBoxStyle.DropDownList,
+            Margin = new Padding(0, 0, 0, ScalePx(12))
+        };
+        themeCombo.Items.AddRange(new object[] { "Light", "Dark" });
+        themeCombo.SelectedIndex = IsDarkAppearance ? 1 : 0;
 
         Label hint = new()
         {
-            Text = "Changes apply to the sidebar during this session.",
+            Text = "Theme is saved for future launches. Font size applies during this session.",
             Dock = DockStyle.Fill,
+            AutoSize = true,
+            MaximumSize = new Size(Math.Max(1, clientSize.Width - layout.Padding.Horizontal - ScalePx(18)), 0),
+            Margin = new Padding(0, 0, 0, ScalePx(14)),
             TextAlign = ContentAlignment.MiddleLeft,
-            ForeColor = Color.FromArgb(116, 133, 152),
-            AutoEllipsis = true,
             Font = new Font("Segoe UI", 9F)
         };
-
+        Button automaticDescriptions = new()
+        {
+            Text = "Automatic descriptions…",
+            Dock = DockStyle.Fill,
+            AutoSize = true,
+            MinimumSize = new Size(0, ScalePx(36)),
+            FlatStyle = FlatStyle.Flat,
+            Margin = new Padding(0, 0, 0, ScalePx(10))
+        };
+        automaticDescriptions.Click += async (_, _) =>
+        {
+            automaticDescriptions.Enabled = false;
+            try
+            {
+                await ShowAutoDescriptionSettingsAsync(settings);
+            }
+            finally
+            {
+                if (!automaticDescriptions.IsDisposed)
+                    automaticDescriptions.Enabled = true;
+            }
+        };
         FlowLayoutPanel actions = new()
         {
-            Dock = DockStyle.Fill,
+            Dock = DockStyle.Top,
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
             FlowDirection = FlowDirection.RightToLeft,
             WrapContents = false,
             Margin = Padding.Empty
         };
-
         Button apply = new()
         {
             Text = "Apply",
-            Size = new Size(105, 36),
+            AutoSize = true,
+            MinimumSize = new Size(ScalePx(105), ScalePx(36)),
             FlatStyle = FlatStyle.Flat,
-            BackColor = Color.FromArgb(69, 112, 188),
-            ForeColor = Color.White,
-            Margin = new Padding(0, 4, 0, 0),
+            Margin = new Padding(ScalePx(10), ScalePx(4), 0, 0),
             UseVisualStyleBackColor = false
         };
-
-        apply.FlatAppearance.BorderSize = 0;
-
         Button cancel = new()
         {
             Text = "Cancel",
-            Size = new Size(95, 36),
+            AutoSize = true,
+            MinimumSize = new Size(ScalePx(95), ScalePx(36)),
             FlatStyle = FlatStyle.Flat,
-            BackColor = Color.White,
-            ForeColor = Color.FromArgb(70, 83, 101),
-            Margin = new Padding(10, 4, 0, 0),
-            DialogResult = DialogResult.Cancel
+            Margin = new Padding(0, ScalePx(4), 0, 0),
+            DialogResult = DialogResult.Cancel,
+            UseVisualStyleBackColor = false
         };
-
-        cancel.FlatAppearance.BorderColor =
-            Color.FromArgb(210, 219, 231);
 
         apply.Click += (_, _) =>
         {
-            navigationFontSize =
-                fontSizeCombo.SelectedIndex switch
-                {
-                    0 => 8F,
-                    2 => 12F,
-                    _ => 9.5F
-                };
-
-            foreach (Button button in new[]
+            navigationFontSize = fontSizeCombo.SelectedIndex switch
             {
-                homeButton,
-                searchButton,
-                processingButton,
-                collectionsButton,
-                favoritesButton,
-                statisticsButton
-            })
-            {
-                bool isSelected =
-                    button.BackColor ==
-                    Color.FromArgb(229, 239, 252);
-
-                button.Font = new Font(
-                    "Segoe UI",
-                    navigationFontSize,
-                    isSelected
-                        ? FontStyle.Bold
-                        : FontStyle.Regular);
-            }
-
+                0 => 8F,
+                2 => 12F,
+                _ => 9.5F
+            };
+            // Use the same selection logic after changing the theme.
+            Button active = new[] { homeButton, searchButton, processingButton,
+                collectionsButton, favoritesButton, statisticsButton }
+                .FirstOrDefault(button => button.Font.Bold) ?? homeButton;
+            SetDarkAppearance(themeCombo.SelectedIndex == 1, saveSelection: true);
+            SetActiveButton(active);
             settings.DialogResult = DialogResult.OK;
             settings.Close();
         };
 
         actions.Controls.Add(apply);
         actions.Controls.Add(cancel);
-
         layout.Controls.Add(title, 0, 0);
         layout.Controls.Add(fontLabel, 0, 1);
         layout.Controls.Add(fontSizeCombo, 0, 2);
-        layout.Controls.Add(hint, 0, 3);
-        layout.Controls.Add(actions, 0, 4);
-
-        settings.Controls.Add(layout);
-        settings.AcceptButton = apply;
+        layout.Controls.Add(themeLabel, 0, 3);
+        layout.Controls.Add(themeCombo, 0, 4);
+        layout.Controls.Add(hint, 0, 5);
+        layout.Controls.Add(automaticDescriptions, 0, 6);
+        layout.Controls.Add(actions, 0, 7);
+        viewport.Controls.Add(layout);
+        settings.Controls.Add(viewport);
+        // Do not use AcceptButton here: Windows draws Apply as a default
+        // button with a stronger outer frame than Cancel.
+        settings.KeyPreview = true;
+        settings.KeyDown += (_, e) =>
+        {
+            if (e.KeyCode == Keys.Enter &&
+                !fontSizeCombo.DroppedDown && !themeCombo.DroppedDown)
+            {
+                e.Handled = true;
+                e.SuppressKeyPress = true;
+                apply.PerformClick();
+            }
+        };
         settings.CancelButton = cancel;
+        ApplyAppearanceToDialog(settings);
+
+        // Match the exact same border treatment AFTER dark/light styling.
+        Color actionBorder = IsDarkAppearance
+            ? Color.FromArgb(203, 213, 225)
+            : Color.FromArgb(176, 191, 210);
+        foreach (Button action in new[] { apply, cancel })
+        {
+            action.FlatStyle = FlatStyle.Flat;
+            action.UseVisualStyleBackColor = false;
+            action.FlatAppearance.BorderSize = 1;
+            action.FlatAppearance.BorderColor = actionBorder;
+        }
         settings.ShowDialog(this);
     }
 
@@ -500,12 +520,63 @@ public partial class MainForm : Form
         object? sender,
         EventArgs e)
     {
-        MessageBox.Show(
-            this,
-            "RecallFrame helps you organize, process, and rediscover screenshots.",
-            "About RecallFrame",
-            MessageBoxButtons.OK,
-            MessageBoxIcon.Information);
+        Rectangle workArea = Screen.FromControl(this).WorkingArea;
+        using var about = new Form
+        {
+            Text = "About RecallFrame",
+            StartPosition = FormStartPosition.CenterParent,
+            FormBorderStyle = FormBorderStyle.FixedDialog,
+            MaximizeBox = false,
+            MinimizeBox = false,
+            ShowInTaskbar = false,
+            AutoScaleMode = AutoScaleMode.None,
+            Font = new Font("Segoe UI", 10F),
+            ClientSize = new Size(
+                Math.Min(ScalePx(460), workArea.Width - ScalePx(24)),
+                Math.Min(ScalePx(220), workArea.Height - ScalePx(48)))
+        };
+        var layout = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            Padding = new Padding(ScalePx(22), ScalePx(16), ScalePx(22), ScalePx(16)),
+            ColumnCount = 1,
+            RowCount = 3
+        };
+        layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, ScalePx(72)));
+        layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
+        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+
+        var logo = new RecallFrameLogoView
+        {
+            Dock = DockStyle.Left,
+            Width = Math.Min(ScalePx(306), about.ClientSize.Width - layout.Padding.Horizontal),
+            Margin = Padding.Empty
+        };
+        var description = new Label
+        {
+            Text = "RecallFrame helps you organize, process, and rediscover screenshots.",
+            TextAlign = ContentAlignment.MiddleLeft,
+            Dock = DockStyle.Fill,
+            Margin = new Padding(0, 0, 0, ScalePx(8))
+        };
+        var close = new Button
+        {
+            Text = "OK",
+            DialogResult = DialogResult.OK,
+            AutoSize = true,
+            MinimumSize = new Size(ScalePx(80), ScalePx(34)),
+            Anchor = AnchorStyles.Right,
+            Margin = Padding.Empty
+        };
+        layout.Controls.Add(logo, 0, 0);
+        layout.Controls.Add(description, 0, 1);
+        layout.Controls.Add(close, 0, 2);
+        about.Controls.Add(layout);
+        about.AcceptButton = close;
+        about.CancelButton = close;
+        ApplyAppearanceToDialog(about);
+        about.ShowDialog(this);
     }
 
     // Correctly warns about unsaved changes.
@@ -605,7 +676,7 @@ public partial class MainForm : Form
         {
             "Home" => homeButton,
             "Smart Search" => searchButton,
-            "Processing Status" => processingButton,
+            "AI Description" => processingButton,
             "Collections" => collectionsButton,
             "Favorites" => favoritesButton,
             "Statistics" => statisticsButton,
@@ -670,4 +741,3 @@ public partial class MainForm : Form
         }
     }
 }
-
