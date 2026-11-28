@@ -1,8 +1,11 @@
-﻿
-using System.Drawing.Drawing2D;
+﻿using System.Drawing.Drawing2D;
 using System.Globalization;
 using RecallFrame.Core.Interfaces;
+using RecallFrame.Core.DTOs;
 using RecallFrame.Core.Models;
+using RecallFrame.DataAccess.Repositories;
+using RecallFrame.WinForms.Navigation;
+using RecallFrame.WinForms.Controls;
 
 namespace RecallFrame.WinForms.Forms.Platform;
 
@@ -10,10 +13,13 @@ namespace RecallFrame.WinForms.Forms.Platform;
 public sealed class HomeForm : Form
 {
     private readonly IScreenshotRepository repository;
+    private readonly LibraryFolderScope folderScope;
+    private int? activeSourceId;
     private readonly Func<Task> scanNow;
     private readonly Action openSources;
     private readonly Action openProcessing;
     private readonly Action<int> openDetails;
+    private readonly Action<SearchCriteria>? openSearchResults;
 
     private readonly Panel viewport = new()
     {
@@ -25,9 +31,6 @@ public sealed class HomeForm : Form
     {
         BackColor = Color.Transparent
     };
-
-    private readonly Label eyebrow =
-        MakeLabel("RECALLFRAME WORKSPACE", 9, true);
 
     private readonly Label heading =
         MakeLabel("Home", 23, true);
@@ -48,10 +51,30 @@ public sealed class HomeForm : Form
     private readonly Label recentInfo =
         MakeLabel("Added from your monitored folders", 9);
 
+    // Typing filters the gallery; Enter searches the selected library scope.
+    private readonly Panel searchBar = new()
+    {
+        BackColor = Color.White,
+        Cursor = Cursors.IBeam,
+        Name = "HomeQuickSearchBar"
+    };
+
     private readonly TextBox filter = new()
     {
-        PlaceholderText =
-            "Filter recent screenshots by name or title..."
+        BorderStyle = BorderStyle.None,
+        PlaceholderText = "Search your screenshots...",
+        Name = "HomeQuickSearchInput"
+    };
+
+    private readonly Label searchEnterHint = new()
+    {
+        AutoSize = false,
+        Text = "Enter ↵",
+        TextAlign = ContentAlignment.MiddleCenter,
+        BackColor = Color.Transparent,
+        ForeColor = Color.FromArgb(108, 122, 140),
+        Font = new Font("Segoe UI", 9F),
+        Cursor = Cursors.IBeam
     };
 
     private readonly Button syncButton =
@@ -69,19 +92,36 @@ public sealed class HomeForm : Form
         Array.Empty<ScreenshotItem>();
 
     private bool busy;
+    private bool hasLoadedRecentItems;
+    private bool arrangingHome;
+
+    // Refresh the Home gallery from SQL without rescanning or modifying sources.
+    // Windows Forms Timer runs on the UI thread; only redraw when rows change.
+    private readonly System.Windows.Forms.Timer galleryRefreshTimer = new()
+    {
+        Interval = 4000
+    };
 
     public HomeForm(
         IScreenshotRepository repository,
         Func<Task> scanNow,
         Action openSources,
         Action openProcessing,
-        Action<int> openDetails)
+        Action<int> openDetails,
+        Action<SearchCriteria>? openSearchResults = null,
+        SourceRepository? sourceRepository = null,
+        LibraryFolderScope? folderScope = null)
     {
         this.repository = repository;
+        this.folderScope = folderScope ?? new LibraryFolderScope(sourceRepository ?? new SourceRepository())
+        {
+            CurrentFolderOnly = true
+        };
         this.scanNow = scanNow;
         this.openSources = openSources;
         this.openProcessing = openProcessing;
         this.openDetails = openDetails;
+        this.openSearchResults = openSearchResults;
 
         Text = "Home";
         BackColor = Color.FromArgb(247, 249, 248);
@@ -92,13 +132,12 @@ public sealed class HomeForm : Form
 
         foreach (Control control in new Control[]
         {
-            eyebrow,
             heading,
             description,
             banner,
             recentHeading,
             recentInfo,
-            filter,
+            searchBar,
             syncButton,
             sourcesButton,
             processingButton
@@ -107,51 +146,27 @@ public sealed class HomeForm : Form
             content.Controls.Add(control);
         }
 
-        eyebrow.ForeColor = Color.FromArgb(43, 126, 96);
         heading.ForeColor = Color.FromArgb(26, 44, 39);
 
         description.ForeColor =
             recentInfo.ForeColor =
                 Color.FromArgb(98, 112, 122);
 
-        // Green status banner.
         banner.BackColor = Color.FromArgb(233, 247, 240);
         banner.ForeColor = Color.FromArgb(36, 111, 77);
-        banner.Padding = new Padding(15, 0, 0, 0);
+        banner.AutoEllipsis = true;
 
         recentHeading.ForeColor =
             Color.FromArgb(29, 43, 58);
 
-        filter.Font = new Font("Segoe UI", 10F);
-
-        // VIEW PROCESSING - FIGMA STYLE
-        // Looks like a green underlined text link,
-        // not a white button.
-        processingButton.Text = "View processing  ›";
-
-        processingButton.BackColor =
-            Color.FromArgb(233, 247, 240);
-
-        processingButton.ForeColor =
-            Color.FromArgb(36, 111, 77);
-
-        processingButton.Font = new Font(
-            "Segoe UI",
-            9F,
-            FontStyle.Underline);
-
-        processingButton.FlatStyle = FlatStyle.Flat;
-        processingButton.FlatAppearance.BorderSize = 0;
-
-        processingButton.FlatAppearance.MouseOverBackColor =
-            Color.FromArgb(233, 247, 240);
-
-        processingButton.FlatAppearance.MouseDownBackColor =
-            Color.FromArgb(233, 247, 240);
-
-        processingButton.UseVisualStyleBackColor = false;
-        processingButton.Cursor = Cursors.Hand;
-        processingButton.TextAlign = ContentAlignment.MiddleRight;
+        filter.Font = new Font("Segoe UI", 11F);
+        searchBar.Controls.Add(filter);
+        searchBar.Controls.Add(searchEnterHint);
+        searchBar.Click += (_, _) => filter.Focus();
+        searchEnterHint.Click += (_, _) => filter.Focus();
+        searchBar.Paint += DrawQuickSearchChrome;
+        searchBar.BackColorChanged += (_, _) => searchBar.Invalidate();
+        filter.ForeColorChanged += (_, _) => searchBar.Invalidate();
 
         syncButton.Click += async (_, _) =>
             await SyncAsync();
@@ -165,16 +180,88 @@ public sealed class HomeForm : Form
         filter.TextChanged += (_, _) =>
             DrawCards();
 
+        // Enter searches the same folder scope as the gallery.
+        filter.KeyDown += (_, e) =>
+        {
+            if (e.KeyCode != Keys.Enter) return;
+            e.SuppressKeyPress = true;
+            SearchLibrary();
+        };
+
         viewport.ClientSizeChanged += (_, _) =>
             ArrangeContent();
+        banner.TextChanged += (_, _) =>
+            ArrangeContent();
+
+        // New images registered by FolderMonitorService become visible automatically.
+        // Poll only while Home is the active page (no extra folder scan).
+        galleryRefreshTimer.Tick += async (_, _) =>
+        {
+            if (IsDisposed || Disposing || !Visible)
+                return;
+
+            if (MdiParent is not null &&
+                MdiParent.ActiveMdiChild is Form activePage &&
+                !ReferenceEquals(activePage, this))
+                return;
+
+            await RefreshAsync();
+        };
 
         Shown += async (_, _) =>
+        {
+            galleryRefreshTimer.Start();
             await RefreshAsync();
+        };
+
+        // When coming back from Search, Collections or Details, update immediately.
+        Activated += async (_, _) => await RefreshAsync();
+
+        Disposed += (_, _) =>
+        {
+            galleryRefreshTimer.Stop();
+            galleryRefreshTimer.Dispose();
+        };
 
         ArrangeContent();
+    }
 
-        // Keep the link visible above the green banner.
-        processingButton.BringToFront();
+    private void DrawQuickSearchChrome(object? sender, PaintEventArgs e)
+    {
+        e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+        bool dark = searchBar.BackColor.GetBrightness() < .4f;
+        Color border = dark ? RecallPalette.NightLine : RecallPalette.Line;
+        Color symbol = dark ? RecallPalette.NightAccentText : RecallPalette.AccentText;
+
+        using (Pen frame = new(border, 1f))
+            e.Graphics.DrawRectangle(frame, 0, 0,
+                Math.Max(0, searchBar.ClientSize.Width - 1),
+                Math.Max(0, searchBar.ClientSize.Height - 1));
+
+        // Draw the magnifying glass instead of relying on an installed icon font.
+        using Pen glass = new(symbol, Px(2))
+        {
+            StartCap = LineCap.Round,
+            EndCap = LineCap.Round
+        };
+        int cy = searchBar.ClientSize.Height / 2;
+        e.Graphics.DrawEllipse(glass, Px(12), cy - Px(8), Px(12), Px(12));
+        e.Graphics.DrawLine(glass, Px(22), cy + Px(2), Px(28), cy + Px(8));
+    }
+
+    private void SearchLibrary()
+    {
+        string query = filter.Text.Trim();
+        if (string.IsNullOrWhiteSpace(query))
+        {
+            filter.Focus();
+            return;
+        }
+        openSearchResults?.Invoke(new SearchCriteria
+        {
+            Query = query,
+            SourceId = folderScope.CurrentFolderOnly ? activeSourceId ?? 0 : null
+        });
     }
 
     private static Label MakeLabel(
@@ -228,29 +315,40 @@ public sealed class HomeForm : Form
 
     private async Task RefreshAsync()
     {
-        if (busy || IsDisposed)
+        if (busy || IsDisposed || Disposing)
             return;
 
         busy = true;
-        syncButton.Enabled = false;
 
         try
         {
-            // Real records from SQL Server.
-            recentItems = await repository.GetRecentAsync(24);
+            LibraryFolderSelection selection = await folderScope.GetSelectionAsync();
+            int? nextSourceId = selection.SourceId;
+            IReadOnlyList<ScreenshotItem> latest = await repository.GetLibraryImagesAsync(nextSourceId);
 
-            if (IsDisposed)
+            if (IsDisposed || Disposing || selection.CurrentOnly != folderScope.CurrentFolderOnly)
                 return;
 
-            banner.Text = recentItems.Count == 0
-                ? "No screenshots indexed yet. Choose a source folder to begin."
-                : $"Local library ready  •  Showing {recentItems.Count} recent screenshots";
+            bool changed = !hasLoadedRecentItems || activeSourceId != nextSourceId
+                || !SameGalleryItems(recentItems, latest);
+            activeSourceId = nextSourceId;
+            recentItems = latest;
+            hasLoadedRecentItems = true;
 
-            DrawCards();
+            recentHeading.Text = "Screenshots";
+            banner.Text = nextSourceId == 0
+                ? "No active screenshot folder. Choose a source folder to begin."
+                : recentItems.Count == 0
+                ? $"{selection.Caption}  •  No screenshots indexed yet."
+                : $"{selection.Caption}  •  Showing {recentItems.Count} screenshots";
+
+            // Avoid flashing thumbnails or resetting the scroll every four seconds.
+            if (changed)
+                DrawCards();
         }
         catch (Exception ex)
         {
-            if (!IsDisposed)
+            if (!IsDisposed && !Disposing)
             {
                 banner.Text =
                     "Could not load screenshots: " + ex.Message;
@@ -260,23 +358,40 @@ public sealed class HomeForm : Form
 
                 banner.ForeColor =
                     Color.FromArgb(170, 60, 60);
-
-                // Match link background to the error banner.
-                processingButton.BackColor = banner.BackColor;
-                processingButton.FlatAppearance.MouseOverBackColor =
-                    banner.BackColor;
-                processingButton.FlatAppearance.MouseDownBackColor =
-                    banner.BackColor;
             }
         }
         finally
         {
             busy = false;
-
-            if (!IsDisposed)
-                syncButton.Enabled = true;
         }
     }
+
+    private static bool SameGalleryItems(
+        IReadOnlyList<ScreenshotItem> previous,
+        IReadOnlyList<ScreenshotItem> latest)
+    {
+        if (previous.Count != latest.Count)
+            return false;
+
+        for (int i = 0; i < latest.Count; i++)
+        {
+            ScreenshotItem before = previous[i];
+            ScreenshotItem after = latest[i];
+
+            if (before.ScreenshotId != after.ScreenshotId ||
+                before.Title != after.Title ||
+                before.FileName != after.FileName ||
+                before.FilePath != after.FilePath ||
+                before.AddedAt != after.AddedAt ||
+                before.CapturedAt != after.CapturedAt)
+                return false;
+        }
+
+        return true;
+    }
+
+    // Allow the top menu to reuse the same Home synchronization workflow.
+    public Task SyncFromMenuAsync() => SyncAsync();
 
     private async Task SyncAsync()
     {
@@ -349,7 +464,7 @@ public sealed class HomeForm : Form
 
         recentInfo.Text = visible.Count == 0
             ? "No matching screenshots"
-            : $"{visible.Count} recent screenshot(s)";
+            : $"{visible.Count} screenshot(s)";
 
         foreach (ScreenshotItem item in visible)
         {
@@ -461,99 +576,148 @@ public sealed class HomeForm : Form
         return result;
     }
 
+    private int Px(int value) => LogicalToDeviceUnits(value);
+
+    protected override void OnDpiChangedAfterParent(EventArgs e)
+    {
+        base.OnDpiChangedAfterParent(e);
+        ArrangeContent();
+    }
+
     private void ArrangeContent()
     {
-        if (IsDisposed || Disposing)
+        if (IsDisposed || Disposing || arrangingHome || viewport.ClientSize.Width == 0)
             return;
 
-        int width = Math.Max(
-            620,
-            viewport.ClientSize.Width - 70);
-
-        content.Width = width;
-        content.Left = 32;
-        content.Top = 24;
-
-        eyebrow.SetBounds(0, 0, width, 24);
-
-        heading.SetBounds(0, 27, width - 365, 51);
-
-        description.SetBounds(0, 80, width, 28);
-
-        syncButton.SetBounds(
-            width - 337, 34, 125, 41);
-
-        sourcesButton.SetBounds(
-            width - 200, 34, 200, 41);
-
-        filter.SetBounds(
-            0, 125, Math.Min(700, width), 38);
-
-        banner.SetBounds(0, 182, width, 69);
-
-        // Link is placed on the right side of the green bar.
-        processingButton.SetBounds(
-            width - 180, 197, 168, 39);
-
-        recentHeading.SetBounds(
-            0, 270, width, 31);
-
-        recentInfo.SetBounds(
-            0, 303, width, 24);
-
-        // Responsive grid: 1, 2, or 3 cards per row.
-        int columns = width >= 1030
-            ? 3
-            : width >= 670 ? 2 : 1;
-
-        const int gap = 17;
-        const int cardHeight = 253;
-        const int galleryTop = 343;
-
-        int cardWidth =
-            (width - (columns - 1) * gap) / columns;
-
-        for (int i = 0; i < cards.Count; i++)
+        arrangingHome = true;
+        try
         {
-            Panel card = cards[i];
-
-            int row = i / columns;
-            int col = i % columns;
-
-            card.SetBounds(
-                col * (cardWidth + gap),
-                galleryTop + row * (cardHeight + gap),
-                cardWidth,
-                cardHeight);
-
-            PictureBox picture =
-                card.Controls.OfType<PictureBox>().First();
-
-            picture.SetBounds(
-                0, 0, cardWidth - 2, 177);
-
-            Label[] labels =
-                card.Controls.OfType<Label>().ToArray();
-
-            labels[0].SetBounds(
-                12, 181, cardWidth - 25, 29);
-
-            labels[1].SetBounds(
-                12, 214, cardWidth - 25, 24);
+            int clientWidth = viewport.ClientSize.Width;
+            LayoutContent(clientWidth);
+            // Showing or hiding the vertical scrollbar can change the usable width.
+            if (viewport.ClientSize.Width != clientWidth)
+                LayoutContent(viewport.ClientSize.Width);
         }
+        finally
+        {
+            arrangingHome = false;
+        }
+    }
 
-        int rows =
-            (cards.Count + columns - 1) / columns;
+    private void LayoutContent(int clientWidth)
+    {
+        int sideMargin = Math.Min(Px(24), clientWidth / 4);
+        int width = Math.Max(1, Math.Min(Px(1120), clientWidth - sideMargin * 2));
+        int gap = Px(10);
 
-        content.Height =
-            galleryTop +
-            Math.Max(1, rows) * (cardHeight + gap) + 10;
+        content.SuspendLayout();
+        viewport.SuspendLayout();
+        try
+        {
+            int headingHeight = Math.Max(Px(46), heading.Font.Height + Px(8));
+            heading.SetBounds(0, 0, width, headingHeight);
+            int subtitleHeight = Math.Max(Px(22), description.Font.Height + Px(4));
+            description.SetBounds(0, heading.Bottom, width, subtitleHeight);
 
-        Size scrollArea = new(
-            content.Width + 65,
-            content.Height + 35);
+            int actionsTop = description.Bottom + Px(12);
+            int actionHeight = Math.Max(Px(38), filter.PreferredHeight + Px(10));
+            int syncWidth = TextRenderer.MeasureText(syncButton.Text, syncButton.Font).Width + Px(24);
+            int sourcesWidth = TextRenderer.MeasureText(sourcesButton.Text, sourcesButton.Font).Width + Px(24);
+            int searchWidth = width - syncWidth - sourcesWidth - gap * 2;
 
-        if (viewport.AutoScrollMinSize != scrollArea)
-            viewport.AutoScrollMinSize = scrollArea;
+            if (searchWidth >= Px(240))
+            {
+                searchBar.SetBounds(0, actionsTop, searchWidth, actionHeight);
+                syncButton.SetBounds(searchBar.Right + gap, actionsTop, syncWidth, actionHeight);
+                sourcesButton.SetBounds(syncButton.Right + gap, actionsTop, sourcesWidth, actionHeight);
+            }
+            else
+            {
+                searchBar.SetBounds(0, actionsTop, width, actionHeight);
+                syncButton.SetBounds(0, searchBar.Bottom + gap, Math.Min(syncWidth, width), actionHeight);
+                bool buttonsFit = syncWidth + gap + sourcesWidth <= width;
+                sourcesButton.SetBounds(buttonsFit ? syncButton.Right + gap : 0,
+                    buttonsFit ? syncButton.Top : syncButton.Bottom + gap,
+                    Math.Min(sourcesWidth, width), actionHeight);
+            }
+
+            int hintWidth = Px(64);
+            bool showHint = searchBar.Width >= Px(220);
+            searchEnterHint.Visible = showHint;
+            int textRight = searchBar.Width - Px(8);
+            if (showHint)
+            {
+                textRight -= hintWidth + Px(6);
+                searchEnterHint.SetBounds(textRight + Px(6), 0, hintWidth, searchBar.Height);
+            }
+            int textLeft = Math.Min(Px(38), width / 2);
+            filter.SetBounds(textLeft, (searchBar.Height - filter.PreferredHeight) / 2,
+                Math.Max(1, textRight - textLeft), filter.PreferredHeight);
+            searchBar.Invalidate();
+
+            int bannerTop = sourcesButton.Bottom + Px(12);
+            int bannerInset = Px(12);
+            int linkWidth = Math.Min(width,
+                TextRenderer.MeasureText(processingButton.Text, processingButton.Font).Width + Px(16));
+            int linkHeight = Math.Max(Px(30), processingButton.Font.Height + Px(8));
+            bool linkFitsInline = width >= linkWidth + Px(260);
+            int rightPadding = linkFitsInline ? linkWidth + bannerInset : bannerInset;
+            int textWidth = Math.Max(1, width - bannerInset - rightPadding);
+            int bannerTextHeight = TextRenderer.MeasureText(banner.Text, banner.Font,
+                new Size(textWidth, int.MaxValue), TextFormatFlags.WordBreak).Height;
+            int messageHeight = Math.Max(Px(46), Math.Min(bannerTextHeight, banner.Font.Height * 2) + Px(12));
+            int linkRowHeight = linkFitsInline ? 0 : linkHeight + Px(6);
+            banner.SetBounds(0, bannerTop, width, messageHeight + linkRowHeight);
+            banner.Padding = new Padding(bannerInset, 0, rightPadding, linkRowHeight);
+            processingButton.SetBounds(Math.Max(0, width - linkWidth - Px(6)),
+                linkFitsInline ? bannerTop + (messageHeight - linkHeight) / 2 : bannerTop + messageHeight,
+                linkWidth, linkHeight);
+            processingButton.BringToFront();
+
+            int recentHeight = Math.Max(Px(30), recentHeading.Font.Height + Px(6));
+            recentHeading.SetBounds(0, banner.Bottom + Px(16), width, recentHeight);
+            int infoHeight = Math.Max(Px(22), recentInfo.Font.Height + Px(4));
+            recentInfo.SetBounds(0, recentHeading.Bottom, width, infoHeight);
+            int galleryTop = recentInfo.Bottom + Px(12);
+
+            int cardGap = Px(16);
+            int columns = Math.Clamp((width + cardGap) / (Px(240) + cardGap), 1, 4);
+            int cardWidth = Math.Min(Px(320), (width - (columns - 1) * cardGap) / columns);
+            if (cards.Count == 1)
+                cardWidth = Math.Min(width, (int)Math.Round(cardWidth * 1.4));
+
+            int imageHeight = (int)Math.Round(cardWidth * 0.51);
+            int cardBottom = galleryTop;
+
+            for (int i = 0; i < cards.Count; i++)
+            {
+                Panel card = cards[i];
+                PictureBox picture = (PictureBox)card.Controls[0];
+                Label title = (Label)card.Controls[1];
+                Label date = (Label)card.Controls[2];
+                int titleHeight = title.Font.Height + Px(5);
+                int dateHeight = date.Font.Height + Px(4);
+                int cardHeight = imageHeight + titleHeight + dateHeight + Px(16);
+
+                card.SetBounds(i % columns * (cardWidth + cardGap),
+                    galleryTop + i / columns * (cardHeight + cardGap), cardWidth, cardHeight);
+                picture.SetBounds(0, 0, card.ClientSize.Width, imageHeight);
+                int labelWidth = Math.Max(1, card.ClientSize.Width - Px(24));
+                title.SetBounds(Px(12), picture.Bottom + Px(6), labelWidth, titleHeight);
+                date.SetBounds(title.Left, title.Bottom, labelWidth, dateHeight);
+                cardBottom = card.Bottom;
+            }
+
+            int topMargin = Px(18);
+            Point scrollOffset = viewport.AutoScrollPosition;
+            content.SetBounds((clientWidth - width) / 2 + scrollOffset.X,
+                topMargin + scrollOffset.Y, width, cardBottom);
+            viewport.AutoScrollMinSize = new Size(0, topMargin + cardBottom + Px(24));
+        }
+        finally
+        {
+            content.ResumeLayout(true);
+            viewport.ResumeLayout(true);
+        }
     }
 }
