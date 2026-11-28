@@ -1,0 +1,10 @@
+<Project>
+  <!-- نسخة .NET تتغير من هنا فقط (WinForms يضيف -windows تلقائيًا). -->
+  <PropertyGroup>
+    <DotNetVersion>8.0</DotNetVersion>
+    <TargetFramework>net$(DotNetVersion)</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+  </PropertyGroup>
+</Project>
